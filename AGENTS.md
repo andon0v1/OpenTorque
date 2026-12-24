@@ -11,4 +11,4 @@
 - ELM327 adapters are half-duplex: serialize every `sendCommand()` call using a Kotlin `Mutex` and wait for the `>` prompt character before sending the next command.
 - Initialization sequence: `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATSP0`.
 - Request Android 12+ runtime permissions (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`) cleanly before touching Bluetooth sockets.
-- Add JUnit tests in `app/src/test/` for every PID hex formula and DTC byte decoder.
+- Add JUnit tests in `app/src/test` for every PID hex formula and DTC byte decoder.
