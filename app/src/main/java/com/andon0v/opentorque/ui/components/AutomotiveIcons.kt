@@ -426,4 +426,58 @@ object AutomotiveIcons {
             }
         }.build()
     }
+
+    val Folder: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Folder",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 7f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5f, 5f)
+                lineTo(9.5f, 5f)
+                lineTo(11.5f, 7.5f)
+                lineTo(19f, 7.5f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 21f, 9.5f)
+                lineTo(21f, 17.5f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19f, 19.5f)
+                lineTo(5f, 19.5f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3f, 17.5f)
+                close()
+            }
+        }.build()
+    }
+
+    val FreezeFrame: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "FreezeFrame",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(12f, 3f)
+                lineTo(12f, 21f)
+                moveTo(3f, 12f)
+                lineTo(21f, 12f)
+                moveTo(5.6f, 5.6f)
+                lineTo(18.4f, 18.4f)
+                moveTo(18.4f, 5.6f)
+                lineTo(5.6f, 18.4f)
+            }
+        }.build()
+    }
 }

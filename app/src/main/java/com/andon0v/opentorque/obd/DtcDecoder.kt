@@ -18,19 +18,49 @@ enum class DtcCategory(val prefix: Char, val label: String) {
     }
 }
 
+enum class DtcStatus(
+    val label: String,
+    val modeCommand: String,
+    val responseHeader: String
+) {
+    STORED("Stored", "03", "43"),
+    PENDING("Pending", "07", "47"),
+    PERMANENT("Permanent", "0A", "4A")
+}
+
 data class DtcCode(
     val code: String,
     val category: DtcCategory,
     val description: String,
-    val isKnown: Boolean
+    val isKnown: Boolean,
+    val status: DtcStatus = DtcStatus.STORED
 )
 
 /**
- * Pure Kotlin decoder for OBD-II Mode 03 Diagnostic Trouble Codes (SAE J2012).
- *
- * Supports both:
- * - ISO 15765-4 (CAN) format with a DTC count byte: `43 02 03 00 04 20` or `43 00`
- * - Legacy ISO 9141-2 / KWP2000 format with padded 2-byte pairs: `43 03 00 04 20 00 00`
+ * Snapshot of Mode 02 Freeze Frame `00` captured by the ECU when a fault triggered.
+ */
+data class FreezeFrameSnapshot(
+    val triggerDtc: DtcCode? = null,
+    val engineLoadPct: Double? = null,
+    val coolantTempC: Int? = null,
+    val stftBank1Pct: Double? = null,
+    val ltftBank1Pct: Double? = null,
+    val rpm: Double? = null,
+    val speedKmh: Int? = null
+) {
+    val hasData: Boolean
+        get() = triggerDtc != null ||
+            engineLoadPct != null ||
+            coolantTempC != null ||
+            stftBank1Pct != null ||
+            ltftBank1Pct != null ||
+            rpm != null ||
+            speedKmh != null
+}
+
+/**
+ * Pure Kotlin decoder for OBD-II DTC modes (`03` Stored, `07` Pending, `0A` Permanent)
+ * and Mode `02` Freeze Frame responses (SAE J2012 / SAE J1979).
  */
 object DtcDecoder {
 
@@ -92,20 +122,24 @@ object DtcDecoder {
     )
 
     /**
-     * Decodes a raw Mode 03 ELM327 response into a deduplicated list of [DtcCode] entries.
+     * Decodes a raw Mode `03`/`07`/`0A` ELM327 response into a deduplicated list of [DtcCode] entries.
      */
-    fun decodeResponse(rawResponse: String): List<DtcCode> {
+    fun decodeResponse(
+        rawResponse: String,
+        status: DtcStatus = DtcStatus.STORED
+    ): List<DtcCode> {
         val lines = PidDecoder.normalizeLines(rawResponse)
         val result = LinkedHashMap<String, DtcCode>()
+        val header = status.responseHeader
 
         for (line in lines) {
             if (PidDecoder.isErrorLine(line)) continue
             val compactHex = line.replace(" ", "")
-            if (!compactHex.startsWith("43")) continue
+            if (!compactHex.startsWith(header)) continue
             if (!PidDecoder.isValidHex(compactHex)) continue
             if (compactHex.length % 2 != 0) continue
 
-            val payloadHex = compactHex.substring(2)
+            val payloadHex = compactHex.substring(header.length)
             if (payloadHex.isEmpty()) continue
 
             val payloadBytes = payloadHex.chunked(2).map { it.toInt(16) }
@@ -113,7 +147,7 @@ object DtcDecoder {
 
             var i = 0
             while (i + 1 < dtcBytes.size) {
-                val decoded = decodePair(dtcBytes[i], dtcBytes[i + 1])
+                val decoded = decodePair(dtcBytes[i], dtcBytes[i + 1], status = status)
                 if (decoded != null) {
                     result[decoded.code] = decoded
                 }
@@ -125,10 +159,63 @@ object DtcDecoder {
     }
 
     /**
+     * Decodes the Mode `02` Freeze Frame trigger DTC from `020200` (response `42 02 00 XX YY`).
+     */
+    fun decodeFreezeFrameDtc(rawResponse: String, frame: Int = 0x00): DtcCode? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(
+            rawResponse = rawResponse,
+            expectedPid = PidDecoder.PID_FREEZE_FRAME_DTC,
+            byteCount = 2,
+            frame = frame
+        ) ?: return null
+        return decodePair(bytes[0], bytes[1], status = DtcStatus.STORED)
+    }
+
+    fun decodeFreezeFrameLoadPct(rawResponse: String, frame: Int = 0x00): Double? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(rawResponse, PidDecoder.PID_ENGINE_LOAD, 1, frame)
+            ?: return null
+        return PidDecoder.percentFromByte(bytes[0])
+    }
+
+    fun decodeFreezeFrameCoolantTempC(rawResponse: String, frame: Int = 0x00): Int? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(rawResponse, PidDecoder.PID_COOLANT_TEMP, 1, frame)
+            ?: return null
+        return PidDecoder.tempFromByte(bytes[0])
+    }
+
+    fun decodeFreezeFrameStftBank1Pct(rawResponse: String, frame: Int = 0x00): Double? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(rawResponse, PidDecoder.PID_STFT_BANK_1, 1, frame)
+            ?: return null
+        return PidDecoder.fuelTrimFromByte(bytes[0])
+    }
+
+    fun decodeFreezeFrameLtftBank1Pct(rawResponse: String, frame: Int = 0x00): Double? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(rawResponse, PidDecoder.PID_LTFT_BANK_1, 1, frame)
+            ?: return null
+        return PidDecoder.fuelTrimFromByte(bytes[0])
+    }
+
+    fun decodeFreezeFrameRpm(rawResponse: String, frame: Int = 0x00): Double? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(rawResponse, PidDecoder.PID_ENGINE_RPM, 2, frame)
+            ?: return null
+        return PidDecoder.rpmFromBytes(bytes[0], bytes[1])
+    }
+
+    fun decodeFreezeFrameSpeedKmh(rawResponse: String, frame: Int = 0x00): Int? {
+        val bytes = PidDecoder.extractFreezeFrameBytes(rawResponse, PidDecoder.PID_VEHICLE_SPEED, 1, frame)
+            ?: return null
+        return bytes[0]
+    }
+
+    /**
      * Decodes a single 2-byte OBD-II DTC pair according to SAE J2012.
      * Returns `null` for `00 00` padding bytes.
      */
-    fun decodePair(byte1: Int, byte2: Int): DtcCode? {
+    fun decodePair(
+        byte1: Int,
+        byte2: Int,
+        status: DtcStatus = DtcStatus.STORED
+    ): DtcCode? {
         val b1 = byte1 and 0xFF
         val b2 = byte2 and 0xFF
         if (b1 == 0 && b2 == 0) return null
@@ -145,7 +232,8 @@ object DtcDecoder {
             code = code,
             category = category,
             description = knownDescription ?: "Unknown ${category.label} Trouble Code",
-            isKnown = knownDescription != null
+            isKnown = knownDescription != null,
+            status = status
         )
     }
 
@@ -155,9 +243,7 @@ object DtcDecoder {
 
     private fun extractDtcPairsBytes(payloadBytes: List<Int>): List<Int> {
         return when {
-            // CAN single-byte empty response: `43 00`
             payloadBytes.size == 1 -> emptyList()
-            // ISO 15765-4 (CAN) format: 1 count byte followed by 2*N DTC bytes (odd payload size)
             payloadBytes.size % 2 == 1 -> {
                 val expectedCount = payloadBytes[0]
                 if (expectedCount == 0) {
@@ -168,7 +254,6 @@ object DtcDecoder {
                     availableBytes.take(takeBytes)
                 }
             }
-            // Legacy ISO 9141-2 / KWP2000 format: even number of bytes directly encoding DTC pairs
             else -> payloadBytes
         }
     }

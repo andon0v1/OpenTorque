@@ -54,6 +54,41 @@ class ElmProtocol(
         cleaned
     }
 
+    /**
+     * Queries `0100` to discover supported Mode 01 PIDs (0x01–0x20).
+     * Falls back to [PidDecoder.CORE_FALLBACK_PIDS] when `0100` returns `NO DATA` or empty.
+     */
+    suspend fun readSupportedPids(): Set<Int> {
+        val response = sendRawCommand(CMD_SUPPORTED_PIDS_01_20)
+        val discovered = PidDecoder.decodeSupportedPids(response)
+        return discovered.ifEmpty { PidDecoder.CORE_FALLBACK_PIDS }
+    }
+
+    suspend fun readBatteryVoltage(): Double? {
+        val response = sendRawCommand(CMD_VOLTAGE)
+        return PidDecoder.decodeBatteryVoltage(response)
+    }
+
+    suspend fun readEngineLoadPct(): Double? {
+        val response = sendRawCommand(CMD_ENGINE_LOAD)
+        return PidDecoder.decodeEngineLoadPct(response)
+    }
+
+    suspend fun readCoolantTempC(): Int? {
+        val response = sendRawCommand(CMD_COOLANT_TEMP)
+        return PidDecoder.decodeCoolantTempC(response)
+    }
+
+    suspend fun readStftBank1Pct(): Double? {
+        val response = sendRawCommand(CMD_STFT_BANK_1)
+        return PidDecoder.decodeStftBank1Pct(response)
+    }
+
+    suspend fun readLtftBank1Pct(): Double? {
+        val response = sendRawCommand(CMD_LTFT_BANK_1)
+        return PidDecoder.decodeLtftBank1Pct(response)
+    }
+
     suspend fun readRpm(): Double? {
         val response = sendRawCommand(CMD_RPM)
         return PidDecoder.decodeRpm(response)
@@ -64,14 +99,65 @@ class ElmProtocol(
         return PidDecoder.decodeSpeedKmh(response)
     }
 
-    suspend fun readCoolantTempC(): Int? {
-        val response = sendRawCommand(CMD_COOLANT_TEMP)
-        return PidDecoder.decodeCoolantTempC(response)
+    suspend fun readIntakeAirTempC(): Int? {
+        val response = sendRawCommand(CMD_INTAKE_AIR_TEMP)
+        return PidDecoder.decodeIntakeAirTempC(response)
     }
 
-    suspend fun readDtcs(): List<DtcCode> {
-        val response = sendRawCommand(CMD_READ_DTCS)
-        return DtcDecoder.decodeResponse(response)
+    suspend fun readMafGramsPerSec(): Double? {
+        val response = sendRawCommand(CMD_MAF_RATE)
+        return PidDecoder.decodeMafGramsPerSec(response)
+    }
+
+    suspend fun readThrottlePct(): Double? {
+        val response = sendRawCommand(CMD_THROTTLE_POS)
+        return PidDecoder.decodeThrottlePct(response)
+    }
+
+    /** Reads Mode `03` Stored DTCs. */
+    suspend fun readDtcs(): List<DtcCode> = readDtcsByStatus(DtcStatus.STORED)
+
+    /** Reads Mode `07` Pending DTCs. */
+    suspend fun readPendingDtcs(): List<DtcCode> = readDtcsByStatus(DtcStatus.PENDING)
+
+    /** Reads Mode `0A` Permanent DTCs. */
+    suspend fun readPermanentDtcs(): List<DtcCode> = readDtcsByStatus(DtcStatus.PERMANENT)
+
+    suspend fun readDtcsByStatus(status: DtcStatus): List<DtcCode> {
+        val response = sendRawCommand(status.modeCommand)
+        return DtcDecoder.decodeResponse(response, status = status)
+    }
+
+    /**
+     * Scans Mode `03` (Stored), Mode `07` (Pending), and Mode `0A` (Permanent) DTCs.
+     */
+    suspend fun readAllDtcs(): List<DtcCode> {
+        val stored = readDtcs()
+        val pending = readPendingDtcs()
+        val permanent = readPermanentDtcs()
+        return stored + pending + permanent
+    }
+
+    /**
+     * Reads Mode `02` Freeze Frame `00` snapshot (trigger DTC + Load, Coolant, STFT1, LTFT1, RPM, Speed).
+     */
+    suspend fun readFreezeFrame(): FreezeFrameSnapshot {
+        val triggerDtc = DtcDecoder.decodeFreezeFrameDtc(sendRawCommand(CMD_FF_DTC))
+        val loadPct = DtcDecoder.decodeFreezeFrameLoadPct(sendRawCommand(CMD_FF_ENGINE_LOAD))
+        val coolantC = DtcDecoder.decodeFreezeFrameCoolantTempC(sendRawCommand(CMD_FF_COOLANT_TEMP))
+        val stftPct = DtcDecoder.decodeFreezeFrameStftBank1Pct(sendRawCommand(CMD_FF_STFT_BANK_1))
+        val ltftPct = DtcDecoder.decodeFreezeFrameLtftBank1Pct(sendRawCommand(CMD_FF_LTFT_BANK_1))
+        val rpm = DtcDecoder.decodeFreezeFrameRpm(sendRawCommand(CMD_FF_RPM))
+        val speedKmh = DtcDecoder.decodeFreezeFrameSpeedKmh(sendRawCommand(CMD_FF_SPEED))
+        return FreezeFrameSnapshot(
+            triggerDtc = triggerDtc,
+            engineLoadPct = loadPct,
+            coolantTempC = coolantC,
+            stftBank1Pct = stftPct,
+            ltftBank1Pct = ltftPct,
+            rpm = rpm,
+            speedKmh = speedKmh
+        )
     }
 
     /**
@@ -98,18 +184,34 @@ class ElmProtocol(
             "ATSP0"
         )
 
+        const val CMD_VOLTAGE = "ATRV"
+        const val CMD_SUPPORTED_PIDS_01_20 = "0100"
+        const val CMD_ENGINE_LOAD = "0104"
+        const val CMD_COOLANT_TEMP = "0105"
+        const val CMD_STFT_BANK_1 = "0106"
+        const val CMD_LTFT_BANK_1 = "0107"
         const val CMD_RPM = "010C"
         const val CMD_SPEED = "010D"
-        const val CMD_COOLANT_TEMP = "0105"
+        const val CMD_INTAKE_AIR_TEMP = "010F"
+        const val CMD_MAF_RATE = "0110"
+        const val CMD_THROTTLE_POS = "0111"
+
         const val CMD_READ_DTCS = "03"
+        const val CMD_READ_PENDING_DTCS = "07"
+        const val CMD_READ_PERMANENT_DTCS = "0A"
         const val CMD_CLEAR_DTCS = "04"
+
+        const val CMD_FF_DTC = "020200"
+        const val CMD_FF_ENGINE_LOAD = "020400"
+        const val CMD_FF_COOLANT_TEMP = "020500"
+        const val CMD_FF_STFT_BANK_1 = "020600"
+        const val CMD_FF_LTFT_BANK_1 = "020700"
+        const val CMD_FF_RPM = "020C00"
+        const val CMD_FF_SPEED = "020D00"
 
         /**
          * Strips the `>` prompt delimiter (and anything after it), `\r`/`\n` wrappers,
          * `SEARCHING...` status lines, and an optional echoed [command] line.
-         *
-         * Preserves `\n` between distinct payload lines so multi-ECU Mode `03` frames remain
-         * individually parseable. Single-line responses contain no `\r`, `\n`, or `>`.
          */
         fun sanitizeResponse(rawResponse: String, command: String = ""): String {
             val normalizedCmd = command.trim().uppercase(Locale.US).replace(" ", "")

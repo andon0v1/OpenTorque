@@ -1,6 +1,7 @@
 package com.andon0v.opentorque.ui
 
 import android.app.Activity
+import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentCrimson
@@ -76,7 +78,12 @@ fun OpenTorqueApp(
     onRequestPermissions: () -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
+    onLoadFreezeFrame: () -> Unit,
     onResetMockFaults: () -> Unit,
+    onToggleTripRecording: () -> Unit,
+    onRefreshSavedTrips: () -> Unit,
+    onDeleteTrip: (TripFileInfo) -> Unit,
+    onGetTripShareUri: (TripFileInfo) -> Uri?,
     onAcceptDisclaimer: () -> Unit,
     onKeepScreenAwakeChange: (Boolean) -> Unit,
     onUnitSystemChange: (UnitSystem) -> Unit,
@@ -88,7 +95,6 @@ fun OpenTorqueApp(
     var showRawConsole by remember { mutableStateOf(false) }
     var showManualDisclaimer by remember { mutableStateOf(false) }
 
-    // Apply FLAG_KEEP_SCREEN_ON safely while connected and enabled.
     val view = LocalView.current
     val keepScreenOn = uiState.shouldKeepScreenOn
     DisposableEffect(view, keepScreenOn) {
@@ -103,7 +109,6 @@ fun OpenTorqueApp(
         }
     }
 
-    // One-time safety disclaimer on first launch
     if (!uiState.hasAcceptedDisclaimer) {
         SafetyDisclaimerDialog(
             onAccept = onAcceptDisclaimer,
@@ -332,6 +337,10 @@ fun OpenTorqueApp(
             AppTab.DASHBOARD -> DashboardScreen(
                 uiState = uiState,
                 onConnectClick = onToggleConnection,
+                onToggleTripRecording = onToggleTripRecording,
+                onRefreshSavedTrips = onRefreshSavedTrips,
+                onDeleteTrip = onDeleteTrip,
+                onGetTripShareUri = onGetTripShareUri,
                 modifier = Modifier.padding(innerPadding)
             )
 
@@ -339,6 +348,7 @@ fun OpenTorqueApp(
                 uiState = uiState,
                 onScanClick = onScanDtcs,
                 onClearClick = onClearDtcs,
+                onLoadFreezeFrameClick = onLoadFreezeFrame,
                 onResetMockFaultsClick = onResetMockFaults,
                 modifier = Modifier.padding(innerPadding)
             )

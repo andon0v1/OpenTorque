@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.andon0v.opentorque.logging.TripCsvLogger
 import com.andon0v.opentorque.transport.BluetoothClassicTransport
 import com.andon0v.opentorque.transport.BluetoothPermissions
 import com.andon0v.opentorque.transport.MockEcuTransport
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: ScannerViewModel by viewModels {
         val appContext = applicationContext
         val prefs = AppPreferences(appContext)
+        val tripLogger = TripCsvLogger(appContext)
         val version = appVersionName
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     appPreferences = prefs,
+                    tripCsvLogger = tripLogger,
                     appVersionName = version
                 ) as T
             }
@@ -85,7 +88,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(carbonBarColor)
         )
 
-        // Load paired devices immediately when permissions are already granted (or on API 26–30).
         if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
             refreshPairedDevices(requestIfMissing = false)
         }
@@ -102,7 +104,12 @@ class MainActivity : ComponentActivity() {
                     onRequestPermissions = { requestBluetoothPermissions(connectAfter = false) },
                     onScanDtcs = viewModel::scanDtcs,
                     onClearDtcs = viewModel::clearDtcs,
+                    onLoadFreezeFrame = viewModel::loadFreezeFrame,
                     onResetMockFaults = viewModel::resetMockFaults,
+                    onToggleTripRecording = viewModel::toggleTripRecording,
+                    onRefreshSavedTrips = viewModel::refreshSavedTrips,
+                    onDeleteTrip = viewModel::deleteTrip,
+                    onGetTripShareUri = viewModel::getTripShareUri,
                     onAcceptDisclaimer = viewModel::acceptDisclaimer,
                     onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
                     onUnitSystemChange = viewModel::setUnitSystem,

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path
+        name="trips_external"
+        path="trips/" />
+    <files-path
+        name="trips_internal"
+        path="trips/" />
+</paths>

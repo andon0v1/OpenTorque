@@ -1,11 +1,18 @@
 package com.andon0v.opentorque.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
+import com.andon0v.opentorque.logging.TripCsvLogger
+import com.andon0v.opentorque.logging.TripFileInfo
+import com.andon0v.opentorque.logging.TripSample
 import com.andon0v.opentorque.obd.DtcCode
+import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.ElmLogBuffer
 import com.andon0v.opentorque.obd.ElmLogDirection
 import com.andon0v.opentorque.obd.ElmLogEntry
 import com.andon0v.opentorque.obd.ElmProtocol
+import com.andon0v.opentorque.obd.FreezeFrameSnapshot
+import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.MockEcuTransport
 import com.andon0v.opentorque.transport.ObdTransport
@@ -47,20 +54,66 @@ enum class BluetoothListState {
     BLUETOOTH_UNAVAILABLE
 }
 
+data class MetricRange(
+    val min: Double? = null,
+    val max: Double? = null
+) {
+    fun record(value: Double?): MetricRange {
+        if (value == null) return this
+        val newMin = if (min == null || value < min) value else min
+        val newMax = if (max == null || value > max) value else max
+        return MetricRange(newMin, newMax)
+    }
+}
+
+data class TelemetryPeaks(
+    val rpm: MetricRange = MetricRange(),
+    val speedKmh: MetricRange = MetricRange(),
+    val coolantTempC: MetricRange = MetricRange(),
+    val voltageV: MetricRange = MetricRange(),
+    val engineLoadPct: MetricRange = MetricRange(),
+    val throttlePct: MetricRange = MetricRange(),
+    val intakeTempC: MetricRange = MetricRange(),
+    val stftBank1Pct: MetricRange = MetricRange(),
+    val ltftBank1Pct: MetricRange = MetricRange(),
+    val mafGs: MetricRange = MetricRange()
+)
+
 data class ScannerUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val selectedTarget: AdapterTarget = AdapterTarget.MockEcu,
     val statusMessage: String = "Mock ECU ready",
     val connectionError: String? = null,
     val adapterInfo: String? = null,
+    val supportedPids: Set<Int> = emptySet(),
+    // Live telemetry
+    val voltageV: Double? = null,
     val rpm: Double? = null,
     val speedKmh: Int? = null,
     val coolantTempC: Int? = null,
+    val intakeTempC: Int? = null,
+    val engineLoadPct: Double? = null,
+    val throttlePct: Double? = null,
+    val stftBank1Pct: Double? = null,
+    val ltftBank1Pct: Double? = null,
+    val mafGs: Double? = null,
+    val peaks: TelemetryPeaks = TelemetryPeaks(),
+    // DTCs & Freeze Frame
     val dtcs: List<DtcCode> = emptyList(),
     val hasScannedDtcs: Boolean = false,
     val isScanningDtcs: Boolean = false,
     val isClearingDtcs: Boolean = false,
     val dtcFeedbackMessage: String? = null,
+    val freezeFrame: FreezeFrameSnapshot? = null,
+    val isLoadingFreezeFrame: Boolean = false,
+    val freezeFrameMessage: String? = null,
+    // Trip CSV logging
+    val isRecordingTrip: Boolean = false,
+    val tripElapsedMs: Long = 0L,
+    val tripSampleCount: Int = 0,
+    val savedTrips: List<TripFileInfo> = emptyList(),
+    val tripStatusMessage: String? = null,
+    // Bluetooth & preferences
     val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
     val bluetoothState: BluetoothListState = BluetoothListState.NOT_LOADED,
     val mockHasFaults: Boolean = true,
@@ -86,6 +139,10 @@ data class ScannerUiState(
 
     val shouldKeepScreenOn: Boolean
         get() = keepScreenAwake && isConnected
+
+    fun isPidSupported(pid: Int): Boolean {
+        return supportedPids.isEmpty() || supportedPids.contains(pid)
+    }
 }
 
 class ScannerViewModel(
@@ -100,6 +157,7 @@ class ScannerViewModel(
             }
         },
     private val appPreferences: AppPreferences? = null,
+    private val tripCsvLogger: TripCsvLogger? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val appVersionName: String = "1.0"
 ) : ViewModel() {
@@ -120,7 +178,8 @@ class ScannerViewModel(
             mockHasFaults = mockTransport.hasStoredFaults,
             hasAcceptedDisclaimer = appPreferences?.hasAcceptedDisclaimer ?: true,
             keepScreenAwake = appPreferences?.keepScreenAwake ?: true,
-            unitSystem = appPreferences?.unitSystem ?: UnitSystem.METRIC
+            unitSystem = appPreferences?.unitSystem ?: UnitSystem.METRIC,
+            savedTrips = tripCsvLogger?.listTrips().orEmpty()
         )
     )
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
@@ -151,6 +210,7 @@ class ScannerViewModel(
             appendLine("OpenTorque v$appVersionName — ELM327 Raw Console Log")
             appendLine("Target: ${state.activeTargetName}")
             appendLine("Adapter: ${state.adapterInfo ?: "Unknown"}")
+            appendLine("Supported PIDs: ${state.supportedPids.size}")
             append("Units: ${state.unitSystem.label}")
         }
         return logBuffer.formatExport(header = header)
@@ -160,6 +220,91 @@ class ScannerViewModel(
         val snapshot = logBuffer.append(direction, message)
         _uiState.update { it.copy(rawLogs = snapshot) }
     }
+
+    // --- Trip CSV Recording ---
+
+    fun toggleTripRecording() {
+        val logger = tripCsvLogger ?: return
+        if (logger.isRecording) {
+            stopTripRecording()
+        } else {
+            if (!_uiState.value.isConnected) {
+                _uiState.update {
+                    it.copy(tripStatusMessage = "Connect to an ECU before recording a trip.")
+                }
+                return
+            }
+            vmScope.launch {
+                val info = withContext(ioDispatcher) {
+                    logger.startTrip()
+                }
+                appendLog(ElmLogDirection.INFO, "Started CSV trip log: ${info.fileName}")
+                _uiState.update {
+                    it.copy(
+                        isRecordingTrip = true,
+                        tripElapsedMs = 0L,
+                        tripSampleCount = 0,
+                        tripStatusMessage = "Recording ${info.fileName}",
+                        savedTrips = withContext(ioDispatcher) { logger.listTrips() }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun stopTripRecording() {
+        val logger = tripCsvLogger ?: return
+        if (!logger.isRecording) return
+        vmScope.launch {
+            val saved = withContext(ioDispatcher) {
+                val finished = logger.stopTrip()
+                finished to logger.listTrips()
+            }
+            val finishedFile = saved.first
+            if (finishedFile != null) {
+                appendLog(ElmLogDirection.INFO, "Saved CSV trip log: ${finishedFile.fileName}")
+            }
+            _uiState.update {
+                it.copy(
+                    isRecordingTrip = false,
+                    tripElapsedMs = 0L,
+                    tripSampleCount = 0,
+                    savedTrips = saved.second,
+                    tripStatusMessage = finishedFile?.let { f -> "Saved ${f.fileName}" }
+                )
+            }
+        }
+    }
+
+    fun refreshSavedTrips() {
+        val logger = tripCsvLogger ?: return
+        vmScope.launch {
+            val list = withContext(ioDispatcher) { logger.listTrips() }
+            _uiState.update { it.copy(savedTrips = list) }
+        }
+    }
+
+    fun deleteTrip(trip: TripFileInfo) {
+        val logger = tripCsvLogger ?: return
+        vmScope.launch {
+            val updated = withContext(ioDispatcher) {
+                logger.deleteTrip(trip.file)
+                logger.listTrips()
+            }
+            _uiState.update {
+                it.copy(
+                    savedTrips = updated,
+                    tripStatusMessage = "Deleted ${trip.fileName}"
+                )
+            }
+        }
+    }
+
+    fun getTripShareUri(trip: TripFileInfo): Uri? {
+        return runCatching { tripCsvLogger?.getShareUri(trip.file) }.getOrNull()
+    }
+
+    // --- Target & Permissions ---
 
     fun selectTarget(target: AdapterTarget) {
         if (_uiState.value.selectedTarget == target) return
@@ -181,12 +326,23 @@ class ScannerViewModel(
                 connectionState = ConnectionState.DISCONNECTED,
                 connectionError = null,
                 adapterInfo = null,
+                supportedPids = emptySet(),
+                voltageV = null,
                 rpm = null,
                 speedKmh = null,
                 coolantTempC = null,
+                intakeTempC = null,
+                engineLoadPct = null,
+                throttlePct = null,
+                stftBank1Pct = null,
+                ltftBank1Pct = null,
+                mafGs = null,
+                peaks = TelemetryPeaks(),
                 dtcs = emptyList(),
                 hasScannedDtcs = false,
                 dtcFeedbackMessage = null,
+                freezeFrame = null,
+                freezeFrameMessage = null,
                 statusMessage = when (target) {
                     AdapterTarget.MockEcu -> "Mock ECU ready"
                     is AdapterTarget.BluetoothDevice -> "${target.info.name} selected"
@@ -236,6 +392,8 @@ class ScannerViewModel(
         }
     }
 
+    // --- Connection Lifecycle ---
+
     fun toggleConnection() {
         when (_uiState.value.connectionState) {
             ConnectionState.CONNECTED -> disconnect()
@@ -257,7 +415,10 @@ class ScannerViewModel(
                 connectionState = ConnectionState.CONNECTING,
                 statusMessage = "Initializing ELM327…",
                 connectionError = null,
-                dtcFeedbackMessage = null
+                dtcFeedbackMessage = null,
+                freezeFrame = null,
+                freezeFrameMessage = null,
+                peaks = TelemetryPeaks()
             )
         }
         appendLog(ElmLogDirection.INFO, "Connecting to ${_uiState.value.activeTargetName}…")
@@ -283,26 +444,36 @@ class ScannerViewModel(
             activeProtocol = protocol
 
             try {
-                val adapterBanner = withContext(ioDispatcher) {
+                val (adapterBanner, discoveredPids, initialVoltage) = withContext(ioDispatcher) {
                     transport.connect()
-                    if (transport.initializesOnConnect) {
+                    val banner = if (transport.initializesOnConnect) {
                         transport.adapterInfo ?: "ELM327"
                     } else {
                         val initResponses = protocol.initialize()
                         initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
                     }
+                    val pids = protocol.readSupportedPids()
+                    val voltage = protocol.readBatteryVoltage()
+                    Triple(banner, pids, voltage)
                 }
-                appendLog(ElmLogDirection.INFO, "Connected ($adapterBanner)")
+
+                appendLog(
+                    ElmLogDirection.INFO,
+                    "Connected ($adapterBanner) • ${discoveredPids.size} Mode 01 PIDs discovered"
+                )
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.CONNECTED,
                         statusMessage = it.activeTargetName,
                         connectionError = null,
                         adapterInfo = adapterBanner,
+                        supportedPids = discoveredPids,
+                        voltageV = initialVoltage,
+                        peaks = TelemetryPeaks(voltageV = MetricRange().record(initialVoltage)),
                         mockHasFaults = mockTransport.hasStoredFaults
                     )
                 }
-                startPolling()
+                startPolling(discoveredPids)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -318,9 +489,17 @@ class ScannerViewModel(
                         statusMessage = "Error",
                         connectionError = message,
                         adapterInfo = null,
+                        supportedPids = emptySet(),
+                        voltageV = null,
                         rpm = null,
                         speedKmh = null,
-                        coolantTempC = null
+                        coolantTempC = null,
+                        intakeTempC = null,
+                        engineLoadPct = null,
+                        throttlePct = null,
+                        stftBank1Pct = null,
+                        ltftBank1Pct = null,
+                        mafGs = null
                     )
                 }
             }
@@ -330,6 +509,8 @@ class ScannerViewModel(
     fun disconnect() {
         pollingJob?.cancel()
         pollingJob = null
+
+        stopTripRecording()
 
         val transportToClose = activeTransport
         vmScope.launch {
@@ -341,23 +522,33 @@ class ScannerViewModel(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {
-                // Ensure UI transitions cleanly even if closing the socket throws.
             } finally {
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.DISCONNECTED,
                         statusMessage = if (it.isMockTransport) "Mock ECU ready" else "Disconnected",
                         adapterInfo = null,
+                        supportedPids = emptySet(),
+                        voltageV = null,
                         rpm = null,
                         speedKmh = null,
                         coolantTempC = null,
+                        intakeTempC = null,
+                        engineLoadPct = null,
+                        throttlePct = null,
+                        stftBank1Pct = null,
+                        ltftBank1Pct = null,
+                        mafGs = null,
                         isScanningDtcs = false,
-                        isClearingDtcs = false
+                        isClearingDtcs = false,
+                        isLoadingFreezeFrame = false
                     )
                 }
             }
         }
     }
+
+    // --- DTC Scanning & Mode 02 Freeze Frame ---
 
     fun scanDtcs() {
         if (!_uiState.value.isConnected || _uiState.value.isScanningDtcs || _uiState.value.isClearingDtcs) {
@@ -372,12 +563,15 @@ class ScannerViewModel(
         vmScope.launch {
             try {
                 val codes = withContext(ioDispatcher) {
-                    protocol.readDtcs()
+                    protocol.readAllDtcs()
                 }
-                val summary = when (codes.size) {
-                    0 -> "Mode 03 complete — no stored fault codes found."
-                    1 -> "Mode 03 complete — 1 stored fault code found."
-                    else -> "Mode 03 complete — ${codes.size} stored fault codes found."
+                val storedCount = codes.count { it.status == DtcStatus.STORED }
+                val pendingCount = codes.count { it.status == DtcStatus.PENDING }
+                val permanentCount = codes.count { it.status == DtcStatus.PERMANENT }
+                val summary = if (codes.isEmpty()) {
+                    "Modes 03/07/0A complete — no trouble codes found."
+                } else {
+                    "Scan complete — $storedCount stored, $pendingCount pending, $permanentCount permanent."
                 }
                 _uiState.update {
                     it.copy(
@@ -413,16 +607,24 @@ class ScannerViewModel(
         val protocol = activeProtocol
         vmScope.launch {
             try {
-                val cleared = withContext(ioDispatcher) {
-                    protocol.clearDtcs()
+                val (cleared, remainingPermanent) = withContext(ioDispatcher) {
+                    val ok = protocol.clearDtcs()
+                    val perm = if (ok) protocol.readPermanentDtcs() else emptyList()
+                    ok to perm
                 }
                 _uiState.update {
                     it.copy(
-                        dtcs = if (cleared) emptyList() else it.dtcs,
+                        dtcs = if (cleared) remainingPermanent else it.dtcs,
                         hasScannedDtcs = if (cleared) true else it.hasScannedDtcs,
+                        freezeFrame = if (cleared) null else it.freezeFrame,
+                        freezeFrameMessage = if (cleared) null else it.freezeFrameMessage,
                         isClearingDtcs = false,
                         dtcFeedbackMessage = if (cleared) {
-                            "Fault codes cleared (Mode 04 acknowledged)."
+                            if (remainingPermanent.isEmpty()) {
+                                "Fault codes cleared (Mode 04 acknowledged)."
+                            } else {
+                                "Stored & pending cleared. ${remainingPermanent.size} permanent code(s) remain until drive cycle."
+                            }
                         } else {
                             "ECU did not acknowledge Mode 04 clear request."
                         },
@@ -442,42 +644,174 @@ class ScannerViewModel(
         }
     }
 
+    fun loadFreezeFrame() {
+        if (!_uiState.value.isConnected || _uiState.value.isLoadingFreezeFrame) return
+
+        _uiState.update {
+            it.copy(isLoadingFreezeFrame = true, freezeFrameMessage = null)
+        }
+
+        val protocol = activeProtocol
+        vmScope.launch {
+            try {
+                val snapshot = withContext(ioDispatcher) {
+                    protocol.readFreezeFrame()
+                }
+                _uiState.update {
+                    it.copy(
+                        freezeFrame = if (snapshot.hasData) snapshot else null,
+                        isLoadingFreezeFrame = false,
+                        freezeFrameMessage = if (snapshot.hasData) {
+                            "Mode 02 Frame 00 snapshot loaded."
+                        } else {
+                            "No Mode 02 Freeze Frame data stored by the ECU."
+                        }
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingFreezeFrame = false,
+                        freezeFrameMessage = "Freeze frame failed: ${e.message ?: "Unknown error"}"
+                    )
+                }
+            }
+        }
+    }
+
     fun resetMockFaults() {
         if (!_uiState.value.isMockTransport) return
         mockTransport.resetFaults()
-        appendLog(ElmLogDirection.INFO, "Simulated faults restored (P0300, P0420)")
+        appendLog(ElmLogDirection.INFO, "Simulated faults restored (Stored: P0300/P0420, Pending: P0171)")
         _uiState.update {
             it.copy(
                 mockHasFaults = true,
-                dtcFeedbackMessage = "Simulated faults restored (P0300, P0420). Tap Scan Codes to read."
+                dtcFeedbackMessage = "Simulated faults restored. Tap Scan Codes or View Freeze Frame."
             )
         }
     }
 
-    private fun startPolling() {
+    // --- Adaptive Polling Loop ---
+
+    private fun startPolling(discoveredPids: Set<Int>) {
         pollingJob?.cancel()
         val protocol = activeProtocol
+        var cycle = 0
+
         pollingJob = vmScope.launch {
             while (isActive && _uiState.value.isConnected) {
                 try {
-                    val (rpm, speed, coolant) = withContext(ioDispatcher) {
-                        val r = protocol.readRpm()
-                        val s = protocol.readSpeedKmh()
-                        val c = protocol.readCoolantTempC()
-                        Triple(r, s, c)
-                    }
-                    _uiState.update {
-                        if (!it.isConnected) it
-                        else it.copy(
-                            rpm = rpm ?: it.rpm,
-                            speedKmh = speed ?: it.speedKmh,
-                            coolantTempC = coolant ?: it.coolantTempC
+                    val sample = withContext(ioDispatcher) {
+                        val voltage = if (cycle % 4 == 0) protocol.readBatteryVoltage() else null
+                        val rpm = if (PidDecoder.PID_ENGINE_RPM in discoveredPids) protocol.readRpm() else null
+                        val speed = if (PidDecoder.PID_VEHICLE_SPEED in discoveredPids) protocol.readSpeedKmh() else null
+                        val coolant = if (PidDecoder.PID_COOLANT_TEMP in discoveredPids) protocol.readCoolantTempC() else null
+                        val load = if (PidDecoder.PID_ENGINE_LOAD in discoveredPids) protocol.readEngineLoadPct() else null
+                        val throttle = if (PidDecoder.PID_THROTTLE_POS in discoveredPids) protocol.readThrottlePct() else null
+                        val intake = if (PidDecoder.PID_INTAKE_AIR_TEMP in discoveredPids) protocol.readIntakeAirTempC() else null
+                        val stft = if (PidDecoder.PID_STFT_BANK_1 in discoveredPids) protocol.readStftBank1Pct() else null
+                        val ltft = if (PidDecoder.PID_LTFT_BANK_1 in discoveredPids) protocol.readLtftBank1Pct() else null
+                        val maf = if (PidDecoder.PID_MAF_RATE in discoveredPids) protocol.readMafGramsPerSec() else null
+
+                        PollSnapshot(
+                            voltageV = voltage,
+                            rpm = rpm,
+                            speedKmh = speed,
+                            coolantTempC = coolant,
+                            engineLoadPct = load,
+                            throttlePct = throttle,
+                            intakeTempC = intake,
+                            stftBank1Pct = stft,
+                            ltftBank1Pct = ltft,
+                            mafGs = maf
                         )
+                    }
+
+                    cycle++
+
+                    var updatedElapsed: Long
+                    var updatedCount: Int
+                    val logger = tripCsvLogger
+
+                    _uiState.update { state ->
+                        if (!state.isConnected) return@update state
+                        val nextVoltage = sample.voltageV ?: state.voltageV
+                        val nextRpm = sample.rpm ?: state.rpm
+                        val nextSpeed = sample.speedKmh ?: state.speedKmh
+                        val nextCoolant = sample.coolantTempC ?: state.coolantTempC
+                        val nextLoad = sample.engineLoadPct ?: state.engineLoadPct
+                        val nextThrottle = sample.throttlePct ?: state.throttlePct
+                        val nextIntake = sample.intakeTempC ?: state.intakeTempC
+                        val nextStft = sample.stftBank1Pct ?: state.stftBank1Pct
+                        val nextLtft = sample.ltftBank1Pct ?: state.ltftBank1Pct
+                        val nextMaf = sample.mafGs ?: state.mafGs
+
+                        state.copy(
+                            voltageV = nextVoltage,
+                            rpm = nextRpm,
+                            speedKmh = nextSpeed,
+                            coolantTempC = nextCoolant,
+                            engineLoadPct = nextLoad,
+                            throttlePct = nextThrottle,
+                            intakeTempC = nextIntake,
+                            stftBank1Pct = nextStft,
+                            ltftBank1Pct = nextLtft,
+                            mafGs = nextMaf,
+                            peaks = state.peaks.copy(
+                                voltageV = state.peaks.voltageV.record(nextVoltage),
+                                rpm = state.peaks.rpm.record(nextRpm),
+                                speedKmh = state.peaks.speedKmh.record(nextSpeed?.toDouble()),
+                                coolantTempC = state.peaks.coolantTempC.record(nextCoolant?.toDouble()),
+                                engineLoadPct = state.peaks.engineLoadPct.record(nextLoad),
+                                throttlePct = state.peaks.throttlePct.record(nextThrottle),
+                                intakeTempC = state.peaks.intakeTempC.record(nextIntake?.toDouble()),
+                                stftBank1Pct = state.peaks.stftBank1Pct.record(nextStft),
+                                ltftBank1Pct = state.peaks.ltftBank1Pct.record(nextLtft),
+                                mafGs = state.peaks.mafGs.record(nextMaf)
+                            )
+                        )
+                    }
+
+                    if (logger != null && logger.isRecording) {
+                        val current = _uiState.value
+                        val now = System.currentTimeMillis()
+                        updatedElapsed = (now - logger.currentStartMillis).coerceAtLeast(0L)
+                        updatedCount = withContext(ioDispatcher) {
+                            logger.recordSample(
+                                TripSample(
+                                    timestampIso = TripCsvLogger.formatIsoTimestamp(now),
+                                    elapsedMs = updatedElapsed,
+                                    voltageV = current.voltageV,
+                                    rpm = current.rpm,
+                                    speedKmh = current.speedKmh,
+                                    coolantC = current.coolantTempC,
+                                    intakeC = current.intakeTempC,
+                                    engineLoadPct = current.engineLoadPct,
+                                    throttlePct = current.throttlePct,
+                                    stftB1Pct = current.stftBank1Pct,
+                                    ltftB1Pct = current.ltftBank1Pct,
+                                    mafGs = current.mafGs
+                                )
+                            )
+                        }
+                        _uiState.update {
+                            if (it.isRecordingTrip) {
+                                it.copy(
+                                    tripElapsedMs = updatedElapsed,
+                                    tripSampleCount = updatedCount
+                                )
+                            } else {
+                                it
+                            }
+                        }
                     }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (e: Exception) {
                     appendLog(ElmLogDirection.ERROR, e.message ?: "Telemetry stream interrupted")
+                    stopTripRecording()
                     _uiState.update {
                         it.copy(
                             connectionState = ConnectionState.ERROR,
@@ -494,10 +828,12 @@ class ScannerViewModel(
 
     override fun onCleared() {
         pollingJob?.cancel()
+        val logger = tripCsvLogger
         val transportToClose = activeTransport
         val scopeToCancel = vmScope
         scopeToCancel.launch(ioDispatcher) {
             try {
+                logger?.stopTrip()
                 transportToClose.disconnect()
             } catch (_: Exception) {
             } finally {
@@ -507,7 +843,20 @@ class ScannerViewModel(
         super.onCleared()
     }
 
+    private data class PollSnapshot(
+        val voltageV: Double?,
+        val rpm: Double?,
+        val speedKmh: Int?,
+        val coolantTempC: Int?,
+        val engineLoadPct: Double?,
+        val throttlePct: Double?,
+        val intakeTempC: Int?,
+        val stftBank1Pct: Double?,
+        val ltftBank1Pct: Double?,
+        val mafGs: Double?
+    )
+
     companion object {
-        private const val POLL_INTERVAL_MS = 220L
+        private const val POLL_INTERVAL_MS = 260L
     }
 }
