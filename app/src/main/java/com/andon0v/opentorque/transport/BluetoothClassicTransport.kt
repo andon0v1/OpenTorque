@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import com.andon0v.opentorque.obd.ElmLogDirection
 import com.andon0v.opentorque.obd.ElmProtocol
 import com.andon0v.opentorque.obd.ElmProtocolException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -33,7 +34,8 @@ class BluetoothClassicTransport(
     private val context: Context,
     val deviceAddress: String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val commandTimeoutMs: Long = DEFAULT_COMMAND_TIMEOUT_MS
+    private val commandTimeoutMs: Long = DEFAULT_COMMAND_TIMEOUT_MS,
+    private val onLog: ((ElmLogDirection, String) -> Unit)? = null
 ) : ObdTransport {
 
     private val commandMutex = Mutex()
@@ -92,6 +94,7 @@ class BluetoothClassicTransport(
 
             var openedSocket: BluetoothSocket? = null
             try {
+                onLog?.invoke(ElmLogDirection.INFO, "Opening RFCOMM SPP socket to $deviceAddress")
                 openedSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 openedSocket.connect()
 
@@ -104,9 +107,10 @@ class BluetoothClassicTransport(
                 drainInputBuffer(openedSocket.inputStream)
 
                 val initResponses = ElmProtocol.INIT_COMMANDS.map { command ->
-                    sendCommandLocked(command)
+                    sendCommandLocked(command, logTraffic = true)
                 }
                 adapterInfo = initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
+                onLog?.invoke(ElmLogDirection.INFO, "Initialized adapter: $adapterInfo")
             } catch (e: Exception) {
                 closeResourcesLocked(fallbackSocket = openedSocket)
                 throw when (e) {
@@ -122,17 +126,23 @@ class BluetoothClassicTransport(
 
     override suspend fun sendCommand(command: String): String = withContext(ioDispatcher) {
         commandMutex.withLock {
-            sendCommandLocked(command)
+            sendCommandLocked(command, logTraffic = false)
         }
     }
 
     override suspend fun disconnect() = withContext(ioDispatcher) {
         commandMutex.withLock {
+            if (isConnected) {
+                onLog?.invoke(ElmLogDirection.INFO, "Closing Bluetooth socket ($deviceAddress)")
+            }
             closeResourcesLocked()
         }
     }
 
-    private suspend fun sendCommandLocked(command: String): String = withContext(ioDispatcher) {
+    private suspend fun sendCommandLocked(
+        command: String,
+        logTraffic: Boolean
+    ): String = withContext(ioDispatcher) {
         val input = inputStream
         val output = outputStream
         check(isConnected && input != null && output != null) {
@@ -142,17 +152,32 @@ class BluetoothClassicTransport(
         val trimmedCommand = command.trim()
         require(trimmedCommand.isNotEmpty()) { "Command must not be blank" }
 
+        if (logTraffic) {
+            onLog?.invoke(ElmLogDirection.TX, trimmedCommand)
+        }
+
         try {
             val payload = "$trimmedCommand\r".toByteArray(Charsets.US_ASCII)
             output.write(payload)
             output.flush()
         } catch (e: IOException) {
             closeResourcesLocked()
-            throw IOException("Lost Bluetooth connection while sending '$trimmedCommand'", e)
+            val message = "Lost Bluetooth connection while sending '$trimmedCommand'"
+            if (logTraffic) onLog?.invoke(ElmLogDirection.ERROR, message)
+            throw IOException(message, e)
         }
 
-        val raw = readUntilPrompt(input, trimmedCommand, commandTimeoutMs)
-        ElmProtocol.sanitizeResponse(rawResponse = raw, command = trimmedCommand)
+        val raw = try {
+            readUntilPrompt(input, trimmedCommand, commandTimeoutMs)
+        } catch (e: Exception) {
+            if (logTraffic) onLog?.invoke(ElmLogDirection.ERROR, e.message ?: "Read failed for '$trimmedCommand'")
+            throw e
+        }
+        val cleaned = ElmProtocol.sanitizeResponse(rawResponse = raw, command = trimmedCommand)
+        if (logTraffic) {
+            onLog?.invoke(ElmLogDirection.RX, cleaned.ifEmpty { "(empty)" })
+        }
+        cleaned
     }
 
     private suspend fun readUntilPrompt(

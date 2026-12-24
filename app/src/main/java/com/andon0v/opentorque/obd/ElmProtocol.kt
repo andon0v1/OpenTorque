@@ -12,7 +12,8 @@ import java.util.Locale
  * and verifying the `>` prompt terminator when the transport preserves raw delimiters.
  */
 class ElmProtocol(
-    private val transport: ObdTransport
+    private val transport: ObdTransport,
+    private val onLog: ((ElmLogDirection, String) -> Unit)? = null
 ) {
     private val commandMutex = Mutex()
 
@@ -34,13 +35,23 @@ class ElmProtocol(
         val trimmedCommand = command.trim()
         require(trimmedCommand.isNotEmpty()) { "Command must not be blank" }
 
-        val rawResponse = transport.sendCommand(trimmedCommand)
-        if (transport.preservesPromptDelimiter && !rawResponse.contains(PROMPT_CHAR)) {
-            throw ElmProtocolException(
-                "Missing ELM327 prompt '>' in response for '$trimmedCommand': '$rawResponse'"
-            )
+        onLog?.invoke(ElmLogDirection.TX, trimmedCommand)
+        val rawResponse = try {
+            transport.sendCommand(trimmedCommand)
+        } catch (e: Exception) {
+            onLog?.invoke(ElmLogDirection.ERROR, e.message ?: "Transport error for '$trimmedCommand'")
+            throw e
         }
-        sanitizeResponse(rawResponse = rawResponse, command = trimmedCommand)
+
+        if (transport.preservesPromptDelimiter && !rawResponse.contains(PROMPT_CHAR)) {
+            val message = "Missing ELM327 prompt '>' in response for '$trimmedCommand': '$rawResponse'"
+            onLog?.invoke(ElmLogDirection.ERROR, message)
+            throw ElmProtocolException(message)
+        }
+
+        val cleaned = sanitizeResponse(rawResponse = rawResponse, command = trimmedCommand)
+        onLog?.invoke(ElmLogDirection.RX, cleaned.ifEmpty { "(empty)" })
+        cleaned
     }
 
     suspend fun readRpm(): Double? {

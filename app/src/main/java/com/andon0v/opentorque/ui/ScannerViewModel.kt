@@ -2,6 +2,9 @@ package com.andon0v.opentorque.ui
 
 import androidx.lifecycle.ViewModel
 import com.andon0v.opentorque.obd.DtcCode
+import com.andon0v.opentorque.obd.ElmLogBuffer
+import com.andon0v.opentorque.obd.ElmLogDirection
+import com.andon0v.opentorque.obd.ElmLogEntry
 import com.andon0v.opentorque.obd.ElmProtocol
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.MockEcuTransport
@@ -60,7 +63,11 @@ data class ScannerUiState(
     val dtcFeedbackMessage: String? = null,
     val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
     val bluetoothState: BluetoothListState = BluetoothListState.NOT_LOADED,
-    val mockHasFaults: Boolean = true
+    val mockHasFaults: Boolean = true,
+    val hasAcceptedDisclaimer: Boolean = true,
+    val keepScreenAwake: Boolean = true,
+    val unitSystem: UnitSystem = UnitSystem.METRIC,
+    val rawLogs: List<ElmLogEntry> = emptyList()
 ) {
     val isConnected: Boolean
         get() = connectionState == ConnectionState.CONNECTED
@@ -76,31 +83,83 @@ data class ScannerUiState(
             AdapterTarget.MockEcu -> "Mock ECU"
             is AdapterTarget.BluetoothDevice -> target.info.name
         }
+
+    val shouldKeepScreenOn: Boolean
+        get() = keepScreenAwake && isConnected
 }
 
 class ScannerViewModel(
     private val mockTransport: MockEcuTransport = MockEcuTransport(),
-    private val transportFactory: (AdapterTarget) -> ObdTransport = { target ->
-        when (target) {
-            AdapterTarget.MockEcu -> mockTransport
-            is AdapterTarget.BluetoothDevice -> throw IllegalStateException(
-                "Bluetooth transport factory not configured for ${target.info.name}."
-            )
-        }
-    },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val transportFactory: (AdapterTarget, (ElmLogDirection, String) -> Unit) -> ObdTransport =
+        { target, _ ->
+            when (target) {
+                AdapterTarget.MockEcu -> mockTransport
+                is AdapterTarget.BluetoothDevice -> throw IllegalStateException(
+                    "Bluetooth transport factory not configured for ${target.info.name}."
+                )
+            }
+        },
+    private val appPreferences: AppPreferences? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val appVersionName: String = "1.0"
 ) : ViewModel() {
 
     private val vmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pollingJob: Job? = null
 
+    private val logBuffer = ElmLogBuffer(maxEntries = ElmLogBuffer.DEFAULT_MAX_ENTRIES)
+    private val logCallback: (ElmLogDirection, String) -> Unit = { direction, message ->
+        appendLog(direction, message)
+    }
+
     private var activeTransport: ObdTransport = mockTransport
-    private var activeProtocol: ElmProtocol = ElmProtocol(activeTransport)
+    private var activeProtocol: ElmProtocol = ElmProtocol(activeTransport, onLog = logCallback)
 
     private val _uiState = MutableStateFlow(
-        ScannerUiState(mockHasFaults = mockTransport.hasStoredFaults)
+        ScannerUiState(
+            mockHasFaults = mockTransport.hasStoredFaults,
+            hasAcceptedDisclaimer = appPreferences?.hasAcceptedDisclaimer ?: true,
+            keepScreenAwake = appPreferences?.keepScreenAwake ?: true,
+            unitSystem = appPreferences?.unitSystem ?: UnitSystem.METRIC
+        )
     )
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
+
+    fun acceptDisclaimer() {
+        appPreferences?.hasAcceptedDisclaimer = true
+        _uiState.update { it.copy(hasAcceptedDisclaimer = true) }
+    }
+
+    fun setKeepScreenAwake(enabled: Boolean) {
+        appPreferences?.keepScreenAwake = enabled
+        _uiState.update { it.copy(keepScreenAwake = enabled) }
+    }
+
+    fun setUnitSystem(unitSystem: UnitSystem) {
+        appPreferences?.unitSystem = unitSystem
+        _uiState.update { it.copy(unitSystem = unitSystem) }
+    }
+
+    fun clearRawLogs() {
+        val cleared = logBuffer.clear()
+        _uiState.update { it.copy(rawLogs = cleared) }
+    }
+
+    fun exportRawLogsText(): String {
+        val state = _uiState.value
+        val header = buildString {
+            appendLine("OpenTorque v$appVersionName — ELM327 Raw Console Log")
+            appendLine("Target: ${state.activeTargetName}")
+            appendLine("Adapter: ${state.adapterInfo ?: "Unknown"}")
+            append("Units: ${state.unitSystem.label}")
+        }
+        return logBuffer.formatExport(header = header)
+    }
+
+    private fun appendLog(direction: ElmLogDirection, message: String) {
+        val snapshot = logBuffer.append(direction, message)
+        _uiState.update { it.copy(rawLogs = snapshot) }
+    }
 
     fun selectTarget(target: AdapterTarget) {
         if (_uiState.value.selectedTarget == target) return
@@ -109,6 +168,12 @@ class ScannerViewModel(
         if (wasActive) {
             disconnect()
         }
+
+        val label = when (target) {
+            AdapterTarget.MockEcu -> "Mock ECU"
+            is AdapterTarget.BluetoothDevice -> "${target.info.name} (${target.info.address})"
+        }
+        appendLog(ElmLogDirection.INFO, "Selected target: $label")
 
         _uiState.update {
             it.copy(
@@ -158,6 +223,7 @@ class ScannerViewModel(
     }
 
     fun onBluetoothPermissionDenied() {
+        appendLog(ElmLogDirection.ERROR, "Bluetooth permissions denied by user")
         _uiState.update {
             it.copy(
                 bluetoothState = BluetoothListState.PERMISSION_DENIED,
@@ -194,22 +260,25 @@ class ScannerViewModel(
                 dtcFeedbackMessage = null
             )
         }
+        appendLog(ElmLogDirection.INFO, "Connecting to ${_uiState.value.activeTargetName}…")
 
         vmScope.launch {
             val transport = try {
-                transportFactory(target)
+                transportFactory(target, logCallback)
             } catch (e: Exception) {
+                val message = e.message ?: "Unable to initialize transport."
+                appendLog(ElmLogDirection.ERROR, message)
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.ERROR,
                         statusMessage = "Connection failed",
-                        connectionError = e.message ?: "Unable to initialize transport."
+                        connectionError = message
                     )
                 }
                 return@launch
             }
 
-            val protocol = ElmProtocol(transport)
+            val protocol = ElmProtocol(transport, onLog = logCallback)
             activeTransport = transport
             activeProtocol = protocol
 
@@ -223,6 +292,7 @@ class ScannerViewModel(
                         initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
                     }
                 }
+                appendLog(ElmLogDirection.INFO, "Connected ($adapterBanner)")
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.CONNECTED,
@@ -241,6 +311,7 @@ class ScannerViewModel(
                 } catch (_: Exception) {
                 }
                 val message = e.message ?: "Connection failed"
+                appendLog(ElmLogDirection.ERROR, message)
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.ERROR,
@@ -266,6 +337,7 @@ class ScannerViewModel(
                 withContext(ioDispatcher) {
                     transportToClose.disconnect()
                 }
+                appendLog(ElmLogDirection.INFO, "Disconnected")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {
@@ -373,6 +445,7 @@ class ScannerViewModel(
     fun resetMockFaults() {
         if (!_uiState.value.isMockTransport) return
         mockTransport.resetFaults()
+        appendLog(ElmLogDirection.INFO, "Simulated faults restored (P0300, P0420)")
         _uiState.update {
             it.copy(
                 mockHasFaults = true,
@@ -404,6 +477,7 @@ class ScannerViewModel(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (e: Exception) {
+                    appendLog(ElmLogDirection.ERROR, e.message ?: "Telemetry stream interrupted")
                     _uiState.update {
                         it.copy(
                             connectionState = ConnectionState.ERROR,

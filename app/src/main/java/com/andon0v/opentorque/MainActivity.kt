@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.andon0v.opentorque.transport.BluetoothClassicTransport
@@ -17,6 +18,7 @@ import com.andon0v.opentorque.transport.BluetoothPermissions
 import com.andon0v.opentorque.transport.MockEcuTransport
 import com.andon0v.opentorque.transport.getPairedBluetoothDevices
 import com.andon0v.opentorque.ui.AdapterTarget
+import com.andon0v.opentorque.ui.AppPreferences
 import com.andon0v.opentorque.ui.OpenTorqueApp
 import com.andon0v.opentorque.ui.ScannerViewModel
 import com.andon0v.opentorque.ui.theme.OpenTorqueTheme
@@ -25,23 +27,34 @@ class MainActivity : ComponentActivity() {
 
     private var pendingConnectAfterPermission = false
 
+    private val appVersionName: String by lazy {
+        runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull() ?: "1.0"
+    }
+
     private val viewModel: ScannerViewModel by viewModels {
         val appContext = applicationContext
+        val prefs = AppPreferences(appContext)
+        val version = appVersionName
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val mockTransport = MockEcuTransport()
                 return ScannerViewModel(
                     mockTransport = mockTransport,
-                    transportFactory = { target ->
+                    transportFactory = { target, onLog ->
                         when (target) {
                             AdapterTarget.MockEcu -> mockTransport
                             is AdapterTarget.BluetoothDevice -> BluetoothClassicTransport(
                                 context = appContext,
-                                deviceAddress = target.info.address
+                                deviceAddress = target.info.address,
+                                onLog = onLog
                             )
                         }
-                    }
+                    },
+                    appPreferences = prefs,
+                    appVersionName = version
                 ) as T
             }
         }
@@ -65,6 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -81,13 +95,19 @@ class MainActivity : ComponentActivity() {
             OpenTorqueTheme {
                 OpenTorqueApp(
                     uiState = uiState,
+                    appVersionName = appVersionName,
                     onToggleConnection = ::handleToggleConnection,
                     onSelectTarget = viewModel::selectTarget,
                     onRefreshDevices = { refreshPairedDevices(requestIfMissing = true) },
                     onRequestPermissions = { requestBluetoothPermissions(connectAfter = false) },
                     onScanDtcs = viewModel::scanDtcs,
                     onClearDtcs = viewModel::clearDtcs,
-                    onResetMockFaults = viewModel::resetMockFaults
+                    onResetMockFaults = viewModel::resetMockFaults,
+                    onAcceptDisclaimer = viewModel::acceptDisclaimer,
+                    onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
+                    onUnitSystemChange = viewModel::setUnitSystem,
+                    onExportRawLogs = viewModel::exportRawLogsText,
+                    onClearRawLogs = viewModel::clearRawLogs
                 )
             }
         }

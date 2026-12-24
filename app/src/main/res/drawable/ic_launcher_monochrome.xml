@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Main tachometer arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.08,70.71 A26,26 0 0,1 72.70,35.94"
+        android:strokeWidth="5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Redline arc segment -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M76.52,41.00 A26,26 0 0,1 73.92,70.71"
+        android:strokeWidth="5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Gauge needle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,54 L70.2,40.8"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Center hub -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,48.5 A5.5,5.5 0 1,1 53.99,48.5" />
+
+    <!-- Lightning bolt -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M55.4,62.5 L49.0,70.2 L53.4,70.2 L52.0,77.2 L59.0,68.4 L54.5,68.4 Z" />
+
+</vector>

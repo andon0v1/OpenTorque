@@ -1,6 +1,21 @@
-# OpenTorque
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="OpenTorque Logo" width="128" height="128" />
+</p>
 
-[![Android CI](https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml/badge.svg)](https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml)
+<h1 align="center">OpenTorque</h1>
+
+<p align="center">
+  <a href="https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml">
+    <img src="https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml/badge.svg" alt="Android CI" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-00E5FF.svg?style=flat" alt="License: MIT" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-22C55E.svg?style=flat" alt="Platform: Android 8.0+ (API 26+)" />
+  <a href="https://github.com/andon0v1/OpenTorque/releases">
+    <img src="https://img.shields.io/github/v/release/andon0v1/OpenTorque?include_prereleases&color=FFB300" alt="GitHub Release" />
+  </a>
+</p>
 
 OpenTorque is an open-source Android OBD-II diagnostics and live telemetry app built with Kotlin, Jetpack Compose (Material 3), and Coroutines. It communicates with standard ELM327 Bluetooth Classic (SPP) adapters and includes a built-in Mock ECU simulator for desk testing without a vehicle.
 

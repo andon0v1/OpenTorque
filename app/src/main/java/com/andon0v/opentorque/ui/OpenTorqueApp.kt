@@ -1,5 +1,7 @@
 package com.andon0v.opentorque.ui
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,6 +23,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -30,13 +33,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,15 +69,79 @@ private enum class AppTab(val label: String) {
 @Composable
 fun OpenTorqueApp(
     uiState: ScannerUiState,
+    appVersionName: String,
     onToggleConnection: () -> Unit,
     onSelectTarget: (AdapterTarget) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
-    onResetMockFaults: () -> Unit
+    onResetMockFaults: () -> Unit,
+    onAcceptDisclaimer: () -> Unit,
+    onKeepScreenAwakeChange: (Boolean) -> Unit,
+    onUnitSystemChange: (UnitSystem) -> Unit,
+    onExportRawLogs: () -> String,
+    onClearRawLogs: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showRawConsole by remember { mutableStateOf(false) }
+    var showManualDisclaimer by remember { mutableStateOf(false) }
+
+    // Apply FLAG_KEEP_SCREEN_ON safely while connected and enabled.
+    val view = LocalView.current
+    val keepScreenOn = uiState.shouldKeepScreenOn
+    DisposableEffect(view, keepScreenOn) {
+        val window = (view.context as? Activity)?.window
+        if (keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // One-time safety disclaimer on first launch
+    if (!uiState.hasAcceptedDisclaimer) {
+        SafetyDisclaimerDialog(
+            onAccept = onAcceptDisclaimer,
+            dismissible = false
+        )
+    } else if (showManualDisclaimer) {
+        SafetyDisclaimerDialog(
+            onAccept = { showManualDisclaimer = false },
+            dismissible = true
+        )
+    }
+
+    if (showSettingsSheet) {
+        SettingsSheet(
+            uiState = uiState,
+            appVersionName = appVersionName,
+            onDismiss = { showSettingsSheet = false },
+            onKeepScreenAwakeChange = onKeepScreenAwakeChange,
+            onUnitSystemChange = onUnitSystemChange,
+            onOpenRawConsole = {
+                showSettingsSheet = false
+                showRawConsole = true
+            },
+            onShowDisclaimer = {
+                showSettingsSheet = false
+                showManualDisclaimer = true
+            }
+        )
+    }
+
+    if (showRawConsole) {
+        RawConsoleDialog(
+            logs = uiState.rawLogs,
+            onExportText = onExportRawLogs,
+            onClear = onClearRawLogs,
+            onDismiss = { showRawConsole = false }
+        )
+    }
 
     val statusDotColor by animateColorAsState(
         targetValue = when (uiState.connectionState) {
@@ -127,11 +197,20 @@ fun OpenTorqueApp(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showSettingsSheet = true }) {
+                            Icon(
+                                imageVector = AutomotiveIcons.Settings,
+                                contentDescription = "Settings & Diagnostics",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
                         Button(
                             onClick = onToggleConnection,
                             enabled = !uiState.isBusyConnecting,
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             border = if (uiState.isConnected) {
                                 BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.6f))
                             } else {

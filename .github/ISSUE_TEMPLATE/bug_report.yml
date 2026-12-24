@@ -1,0 +1,67 @@
+name: Bug Report
+description: Report a crash, decoding issue, or ELM327 adapter compatibility problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **OpenTorque**!
+        Please attach a **Raw ELM327 Console Log** exported from **Settings → Raw Console / Export Log** whenever possible.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Connection tab and select ...
+        2. Tap Connect
+        3. Navigate to ...
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Android Version / Device
+      placeholder: "e.g., Android 15 (API 35) — Pixel 8"
+    validations:
+      required: true
+
+  - type: input
+    id: adapter_model
+    attributes:
+      label: OBD-II Adapter Model
+      description: Hardware adapter used (or "Mock ECU").
+      placeholder: "e.g., vLinker MC+ / Vgate iCar Pro / Generic ELM327 v1.5"
+    validations:
+      required: true
+
+  - type: input
+    id: vehicle
+    attributes:
+      label: Vehicle Make / Model / Year
+      placeholder: "e.g., 2018 Volkswagen Golf GTI (or N/A for Mock ECU)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: raw_log
+    attributes:
+      label: Raw ELM327 Console Log
+      description: Paste the output from **Settings → Raw Console / Export Log → Copy / Share**.
+      render: text
+      placeholder: |
+        [23:24:05.123] TX >> ATZ
+        [23:24:05.845] RX << ELM327 v1.5
+        ...
+    validations:
+      required: false

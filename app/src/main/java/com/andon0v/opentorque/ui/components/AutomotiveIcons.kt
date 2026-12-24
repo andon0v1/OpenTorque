@@ -288,4 +288,142 @@ object AutomotiveIcons {
             }
         }.build()
     }
+
+    val Settings: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Settings",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9f, 12f)
+                arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15f, 12f)
+                arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9f, 12f)
+                close()
+                moveTo(12f, 2.5f)
+                lineTo(12f, 5.2f)
+                moveTo(12f, 18.8f)
+                lineTo(12f, 21.5f)
+                moveTo(2.5f, 12f)
+                lineTo(5.2f, 12f)
+                moveTo(18.8f, 12f)
+                lineTo(21.5f, 12f)
+                moveTo(5.3f, 5.3f)
+                lineTo(7.2f, 7.2f)
+                moveTo(16.8f, 16.8f)
+                lineTo(18.7f, 18.7f)
+                moveTo(18.7f, 5.3f)
+                lineTo(16.8f, 7.2f)
+                moveTo(7.2f, 16.8f)
+                lineTo(5.3f, 18.7f)
+            }
+        }.build()
+    }
+
+    val Terminal: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Terminal",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 6f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 6f, 4f)
+                lineTo(18f, 4f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20f, 6f)
+                lineTo(20f, 18f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18f, 20f)
+                lineTo(6f, 20f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 4f, 18f)
+                close()
+                moveTo(8f, 10f)
+                lineTo(11f, 12.5f)
+                lineTo(8f, 15f)
+                moveTo(13f, 15f)
+                lineTo(16.5f, 15f)
+            }
+        }.build()
+    }
+
+    val Copy: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Copy",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9f, 9f)
+                lineTo(18f, 9f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20f, 11f)
+                lineTo(20f, 19f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18f, 21f)
+                lineTo(11f, 21f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9f, 19f)
+                close()
+                moveTo(6f, 15f)
+                lineTo(5f, 15f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3f, 13f)
+                lineTo(3f, 5f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5f, 3f)
+                lineTo(13f, 3f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15f, 5f)
+                lineTo(15f, 6f)
+            }
+        }.build()
+    }
+
+    val Share: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Share",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(16f, 6f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20f, 6f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16f, 6f)
+                close()
+                moveTo(4f, 12f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8f, 12f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 4f, 12f)
+                close()
+                moveTo(16f, 18f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20f, 18f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16f, 18f)
+                close()
+                moveTo(7.8f, 11f)
+                lineTo(16.2f, 7f)
+                moveTo(7.8f, 13f)
+                lineTo(16.2f, 17f)
+            }
+        }.build()
+    }
 }

@@ -35,6 +35,7 @@ import com.andon0v.opentorque.ui.theme.CockpitSurface
 import com.andon0v.opentorque.ui.theme.TextMuted
 import com.andon0v.opentorque.ui.theme.TextPrimary
 import com.andon0v.opentorque.ui.theme.TextSecondary
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -43,6 +44,8 @@ fun DashboardScreen(
     onConnectClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isImperial = uiState.unitSystem == UnitSystem.IMPERIAL
+
     val coolantColor = when {
         uiState.coolantTempC == null -> AccentCyan
         uiState.coolantTempC >= 102 -> AccentCrimson
@@ -59,9 +62,20 @@ fun DashboardScreen(
         else -> "Cold engine"
     }
 
-    val rpmDisplay = uiState.rpm?.roundToInt()?.let { "%,d".format(it) } ?: "—"
-    val speedDisplay = uiState.speedKmh?.toString() ?: "—"
-    val coolantDisplay = uiState.coolantTempC?.toString() ?: "—"
+    val rpmDisplay = uiState.rpm?.roundToInt()?.let { "%,d".format(Locale.US, it) } ?: "—"
+
+    val speedValue = uiState.speedKmh?.let { kmh ->
+        if (isImperial) UnitConverter.kmhToMph(kmh) else kmh
+    }
+    val speedDisplay = speedValue?.toString() ?: "—"
+    val speedMax = if (isImperial) 140f else 220f
+
+    val coolantValue = uiState.coolantTempC?.let { tempC ->
+        if (isImperial) UnitConverter.celsiusToFahrenheit(tempC) else tempC
+    }
+    val coolantDisplay = coolantValue?.toString() ?: "—"
+    val coolantMin = if (isImperial) 100f else 40f
+    val coolantMax = if (isImperial) 265f else 130f
 
     Column(
         modifier = modifier
@@ -99,10 +113,10 @@ fun DashboardScreen(
                 title = "Speed",
                 pidLabel = "PID 010D",
                 valueText = speedDisplay,
-                unit = "km/h",
-                value = uiState.speedKmh?.toFloat(),
+                unit = uiState.unitSystem.speedUnit,
+                value = speedValue?.toFloat(),
                 minValue = 0f,
-                maxValue = 220f,
+                maxValue = speedMax,
                 accentColor = AccentCyan,
                 warningFraction = 0.75f,
                 warningColor = AccentAmber,
@@ -117,12 +131,12 @@ fun DashboardScreen(
                 title = "Coolant",
                 pidLabel = "PID 0105",
                 valueText = coolantDisplay,
-                unit = "°C",
-                value = uiState.coolantTempC?.toFloat(),
-                minValue = 40f,
-                maxValue = 130f,
+                unit = uiState.unitSystem.tempUnit,
+                value = coolantValue?.toFloat(),
+                minValue = coolantMin,
+                maxValue = coolantMax,
                 accentColor = coolantColor,
-                warningFraction = 0.69f, // ~102°C
+                warningFraction = 0.69f,
                 warningColor = AccentCrimson,
                 subtitle = coolantStatus,
                 strokeWidth = 10.dp,
@@ -155,9 +169,9 @@ fun DashboardScreen(
                     )
                     Text(
                         text = if (uiState.connectionState == ConnectionState.ERROR) {
-                            uiState.statusMessage
+                            uiState.connectionError ?: uiState.statusMessage
                         } else {
-                            "Connect to the simulated ELM327 ECU to stream live RPM, speed, coolant temperature, and test fault code scanning."
+                            "Connect to ${uiState.activeTargetName} to stream live RPM, speed, coolant temperature, and test fault code scanning."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
@@ -173,7 +187,7 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (uiState.isBusyConnecting) "Initializing ELM327…" else "Connect Mock ECU",
+                            text = if (uiState.isBusyConnecting) "Initializing ELM327…" else "Connect ${uiState.activeTargetName}",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -208,12 +222,12 @@ fun DashboardScreen(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "PROTOCOL",
+                            text = "UNITS",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextMuted
                         )
                         Text(
-                            text = "ATSP0 • Auto",
+                            text = "${uiState.unitSystem.label} • ${if (uiState.keepScreenAwake) "Awake" else "Auto sleep"}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = AccentEmerald
