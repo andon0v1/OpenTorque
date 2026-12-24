@@ -5,23 +5,23 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Solid dark carbon background -->
+    <!-- Dark carbon base -->
     <path
         android:fillColor="#0D1117"
         android:pathData="M0,0h108v108h-108z" />
 
-    <!-- Subtle outer machined gauge ring -->
+    <!-- Subtle elevated outer bezel ring -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,14 A40,40 0 1,1 53.99,14"
-        android:strokeWidth="1.2"
-        android:strokeColor="#1C2432" />
+        android:strokeWidth="2.4"
+        android:strokeColor="#161B22" />
 
-    <!-- Subtle inner dial plate -->
+    <!-- Subtle inner carbon dial plate -->
     <path
-        android:fillColor="#111722"
+        android:fillColor="#11161D"
         android:pathData="M54,20 A34,34 0 1,1 53.99,20"
         android:strokeWidth="1"
-        android:strokeColor="#222D3E" />
+        android:strokeColor="#26303D" />
 
 </vector>

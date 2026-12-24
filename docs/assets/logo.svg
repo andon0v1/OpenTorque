@@ -2,8 +2,8 @@
   <title>OpenTorque</title>
   <!-- Dark carbon rounded badge -->
   <rect x="0" y="0" width="108" height="108" rx="24" fill="#0D1117" />
-  <circle cx="54" cy="54" r="40" fill="none" stroke="#1C2432" stroke-width="1.2" />
-  <circle cx="54" cy="54" r="34" fill="#111722" stroke="#222D3E" stroke-width="1" />
+  <circle cx="54" cy="54" r="40" fill="none" stroke="#161B22" stroke-width="2.4" />
+  <circle cx="54" cy="54" r="34" fill="#11161D" stroke="#26303D" stroke-width="1" />
 
   <!-- Subtle track -->
   <path d="M34.08,70.71 A26,26 0 1,1 73.92,70.71"
@@ -23,9 +23,9 @@
   <path d="M72.5,54 L69,54 M68,40 L65.5,42.5"
         fill="none" stroke="#FFB300" stroke-width="2" stroke-linecap="round" />
 
-  <!-- Needle -->
+  <!-- Amber needle -->
   <line x1="54" y1="54" x2="70.2" y2="40.8"
-        stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" />
+        stroke="#FFB300" stroke-width="3.6" stroke-linecap="round" />
 
   <!-- Hub -->
   <circle cx="54" cy="54" r="6" fill="#0D1117" stroke="#00E5FF" stroke-width="2.4" />

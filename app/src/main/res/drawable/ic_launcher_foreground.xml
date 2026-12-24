@@ -45,12 +45,12 @@
         android:strokeColor="#FFB300"
         android:strokeLineCap="round" />
 
-    <!-- Gauge needle pointing into peak powerband -->
+    <!-- Gauge needle pointing into peak powerband (Amber #FFB300) -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,54 L70.2,40.8"
         android:strokeWidth="3.6"
-        android:strokeColor="#FFFFFF"
+        android:strokeColor="#FFB300"
         android:strokeLineCap="round" />
 
     <!-- Center hub outer ring -->
