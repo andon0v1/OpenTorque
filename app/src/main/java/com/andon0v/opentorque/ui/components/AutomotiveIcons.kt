@@ -205,4 +205,87 @@ object AutomotiveIcons {
             }
         }.build()
     }
+
+    val Bluetooth: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Bluetooth",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6.5f, 7.5f)
+                lineTo(17.5f, 16.5f)
+                lineTo(12f, 21f)
+                lineTo(12f, 3f)
+                lineTo(17.5f, 7.5f)
+                lineTo(6.5f, 16.5f)
+            }
+        }.build()
+    }
+
+    val Refresh: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Refresh",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(20f, 12f)
+                arcTo(8f, 8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 17.66f, 6.34f)
+                moveTo(20f, 4f)
+                lineTo(20f, 8f)
+                lineTo(16f, 8f)
+            }
+        }.build()
+    }
+
+    val Simulator: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Simulator",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7f, 7f)
+                lineTo(17f, 7f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19f, 9f)
+                lineTo(19f, 15f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 17f, 17f)
+                lineTo(7f, 17f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5f, 15f)
+                lineTo(5f, 9f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 7f, 7f)
+                close()
+                moveTo(9f, 4f)
+                lineTo(9f, 7f)
+                moveTo(15f, 4f)
+                lineTo(15f, 7f)
+                moveTo(9f, 17f)
+                lineTo(9f, 20f)
+                moveTo(15f, 17f)
+                lineTo(15f, 20f)
+            }
+        }.build()
+    }
 }

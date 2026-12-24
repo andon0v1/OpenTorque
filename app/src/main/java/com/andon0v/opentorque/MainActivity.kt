@@ -6,16 +6,63 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.andon0v.opentorque.transport.BluetoothClassicTransport
+import com.andon0v.opentorque.transport.BluetoothPermissions
+import com.andon0v.opentorque.transport.MockEcuTransport
+import com.andon0v.opentorque.transport.getPairedBluetoothDevices
+import com.andon0v.opentorque.ui.AdapterTarget
 import com.andon0v.opentorque.ui.OpenTorqueApp
 import com.andon0v.opentorque.ui.ScannerViewModel
 import com.andon0v.opentorque.ui.theme.OpenTorqueTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: ScannerViewModel by viewModels()
+    private var pendingConnectAfterPermission = false
+
+    private val viewModel: ScannerViewModel by viewModels {
+        val appContext = applicationContext
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val mockTransport = MockEcuTransport()
+                return ScannerViewModel(
+                    mockTransport = mockTransport,
+                    transportFactory = { target ->
+                        when (target) {
+                            AdapterTarget.MockEcu -> mockTransport
+                            is AdapterTarget.BluetoothDevice -> BluetoothClassicTransport(
+                                context = appContext,
+                                deviceAddress = target.info.address
+                            )
+                        }
+                    }
+                ) as T
+            }
+        }
+    }
+
+    private val bluetoothPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allGranted = grants.values.all { it } &&
+            BluetoothPermissions.hasAllRequiredPermissions(this)
+        if (allGranted) {
+            refreshPairedDevices(requestIfMissing = false)
+            if (pendingConnectAfterPermission) {
+                pendingConnectAfterPermission = false
+                viewModel.connect()
+            }
+        } else {
+            pendingConnectAfterPermission = false
+            viewModel.onBluetoothPermissionDenied()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,17 +70,60 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+
+        // Load paired devices immediately when permissions are already granted (or on API 26–30).
+        if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
+            refreshPairedDevices(requestIfMissing = false)
+        }
+
         setContent {
             val uiState by viewModel.uiState.collectAsState()
             OpenTorqueTheme {
                 OpenTorqueApp(
                     uiState = uiState,
-                    onToggleConnection = viewModel::toggleConnection,
+                    onToggleConnection = ::handleToggleConnection,
+                    onSelectTarget = viewModel::selectTarget,
+                    onRefreshDevices = { refreshPairedDevices(requestIfMissing = true) },
+                    onRequestPermissions = { requestBluetoothPermissions(connectAfter = false) },
                     onScanDtcs = viewModel::scanDtcs,
                     onClearDtcs = viewModel::clearDtcs,
                     onResetMockFaults = viewModel::resetMockFaults
                 )
             }
         }
+    }
+
+    private fun handleToggleConnection() {
+        val state = viewModel.uiState.value
+        val needsBluetoothPermission = !state.isConnected &&
+            state.selectedTarget is AdapterTarget.BluetoothDevice &&
+            !BluetoothPermissions.hasConnectPermission(this)
+
+        if (needsBluetoothPermission) {
+            requestBluetoothPermissions(connectAfter = true)
+        } else {
+            viewModel.toggleConnection()
+        }
+    }
+
+    private fun refreshPairedDevices(requestIfMissing: Boolean) {
+        if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
+            viewModel.updatePairedDevices(getPairedBluetoothDevices(this))
+        } else if (requestIfMissing) {
+            requestBluetoothPermissions(connectAfter = false)
+        } else {
+            viewModel.onBluetoothPermissionDenied()
+        }
+    }
+
+    private fun requestBluetoothPermissions(connectAfter: Boolean) {
+        val permissions = BluetoothPermissions.requiredPermissions
+        if (permissions.isEmpty() || BluetoothPermissions.hasAllRequiredPermissions(this)) {
+            refreshPairedDevices(requestIfMissing = false)
+            if (connectAfter) viewModel.connect()
+            return
+        }
+        pendingConnectAfterPermission = connectAfter
+        bluetoothPermissionLauncher.launch(permissions)
     }
 }

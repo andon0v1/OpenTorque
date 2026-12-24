@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
@@ -53,8 +54,9 @@ import com.andon0v.opentorque.ui.theme.TextPrimary
 import com.andon0v.opentorque.ui.theme.TextSecondary
 
 private enum class AppTab(val label: String) {
-    DASHBOARD("Live Dashboard"),
-    FAULTS("Fault Codes")
+    DASHBOARD("Dashboard"),
+    FAULTS("Fault Codes"),
+    CONNECTION("Connection")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,6 +64,9 @@ private enum class AppTab(val label: String) {
 fun OpenTorqueApp(
     uiState: ScannerUiState,
     onToggleConnection: () -> Unit,
+    onSelectTarget: (AdapterTarget) -> Unit,
+    onRefreshDevices: () -> Unit,
+    onRequestPermissions: () -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
     onResetMockFaults: () -> Unit
@@ -108,13 +113,15 @@ fun OpenTorqueApp(
                                 )
                                 Text(
                                     text = when (uiState.connectionState) {
-                                        ConnectionState.CONNECTED -> "Connected • Mock ECU"
+                                        ConnectionState.CONNECTED -> "Connected • ${uiState.activeTargetName}"
                                         ConnectionState.CONNECTING -> "Connecting…"
                                         ConnectionState.ERROR -> "Error"
-                                        ConnectionState.DISCONNECTED -> "Disconnected"
+                                        ConnectionState.DISCONNECTED -> "Disconnected • ${uiState.activeTargetName}"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = TextSecondary
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -161,6 +168,14 @@ fun OpenTorqueApp(
                     containerColor = CockpitSurface,
                     tonalElevation = 0.dp
                 ) {
+                    val navColors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AccentCyan,
+                        selectedTextColor = AccentCyan,
+                        indicatorColor = AccentCyanDim,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
+
                     NavigationBarItem(
                         selected = selectedTab == AppTab.DASHBOARD,
                         onClick = { selectedTab = AppTab.DASHBOARD },
@@ -177,13 +192,7 @@ fun OpenTorqueApp(
                                 style = MaterialTheme.typography.labelMedium
                             )
                         },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentCyan,
-                            selectedTextColor = AccentCyan,
-                            indicatorColor = AccentCyanDim,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary
-                        )
+                        colors = navColors
                     )
 
                     NavigationBarItem(
@@ -215,13 +224,26 @@ fun OpenTorqueApp(
                                 style = MaterialTheme.typography.labelMedium
                             )
                         },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentCyan,
-                            selectedTextColor = AccentCyan,
-                            indicatorColor = AccentCyanDim,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary
-                        )
+                        colors = navColors
+                    )
+
+                    NavigationBarItem(
+                        selected = selectedTab == AppTab.CONNECTION,
+                        onClick = { selectedTab = AppTab.CONNECTION },
+                        icon = {
+                            Icon(
+                                imageVector = AutomotiveIcons.Bluetooth,
+                                contentDescription = AppTab.CONNECTION.label,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = AppTab.CONNECTION.label,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = navColors
                     )
                 }
             }
@@ -239,6 +261,15 @@ fun OpenTorqueApp(
                 onScanClick = onScanDtcs,
                 onClearClick = onClearDtcs,
                 onResetMockFaultsClick = onResetMockFaults,
+                modifier = Modifier.padding(innerPadding)
+            )
+
+            AppTab.CONNECTION -> ConnectionScreen(
+                uiState = uiState,
+                onSelectTarget = onSelectTarget,
+                onToggleConnection = onToggleConnection,
+                onRefreshDevices = onRefreshDevices,
+                onRequestPermissions = onRequestPermissions,
                 modifier = Modifier.padding(innerPadding)
             )
         }

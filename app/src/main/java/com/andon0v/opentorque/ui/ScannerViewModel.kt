@@ -3,8 +3,10 @@ package com.andon0v.opentorque.ui
 import androidx.lifecycle.ViewModel
 import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.ElmProtocol
+import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.MockEcuTransport
 import com.andon0v.opentorque.transport.ObdTransport
+import com.andon0v.opentorque.transport.PairedDevicesResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -29,9 +31,24 @@ enum class ConnectionState {
     ERROR
 }
 
+sealed interface AdapterTarget {
+    data object MockEcu : AdapterTarget
+    data class BluetoothDevice(val info: BluetoothDeviceInfo) : AdapterTarget
+}
+
+enum class BluetoothListState {
+    NOT_LOADED,
+    LOADED,
+    PERMISSION_DENIED,
+    BLUETOOTH_DISABLED,
+    BLUETOOTH_UNAVAILABLE
+}
+
 data class ScannerUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val selectedTarget: AdapterTarget = AdapterTarget.MockEcu,
     val statusMessage: String = "Mock ECU ready",
+    val connectionError: String? = null,
     val adapterInfo: String? = null,
     val rpm: Double? = null,
     val speedKmh: Int? = null,
@@ -41,7 +58,8 @@ data class ScannerUiState(
     val isScanningDtcs: Boolean = false,
     val isClearingDtcs: Boolean = false,
     val dtcFeedbackMessage: String? = null,
-    val isMockTransport: Boolean = true,
+    val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
+    val bluetoothState: BluetoothListState = BluetoothListState.NOT_LOADED,
     val mockHasFaults: Boolean = true
 ) {
     val isConnected: Boolean
@@ -49,24 +67,108 @@ data class ScannerUiState(
 
     val isBusyConnecting: Boolean
         get() = connectionState == ConnectionState.CONNECTING
+
+    val isMockTransport: Boolean
+        get() = selectedTarget is AdapterTarget.MockEcu
+
+    val activeTargetName: String
+        get() = when (val target = selectedTarget) {
+            AdapterTarget.MockEcu -> "Mock ECU"
+            is AdapterTarget.BluetoothDevice -> target.info.name
+        }
 }
 
 class ScannerViewModel(
-    private val transport: ObdTransport = MockEcuTransport(),
-    private val protocol: ElmProtocol = ElmProtocol(transport),
+    private val mockTransport: MockEcuTransport = MockEcuTransport(),
+    private val transportFactory: (AdapterTarget) -> ObdTransport = { target ->
+        when (target) {
+            AdapterTarget.MockEcu -> mockTransport
+            is AdapterTarget.BluetoothDevice -> throw IllegalStateException(
+                "Bluetooth transport factory not configured for ${target.info.name}."
+            )
+        }
+    },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val vmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pollingJob: Job? = null
 
+    private var activeTransport: ObdTransport = mockTransport
+    private var activeProtocol: ElmProtocol = ElmProtocol(activeTransport)
+
     private val _uiState = MutableStateFlow(
-        ScannerUiState(
-            isMockTransport = transport is MockEcuTransport,
-            mockHasFaults = (transport as? MockEcuTransport)?.hasStoredFaults ?: false
-        )
+        ScannerUiState(mockHasFaults = mockTransport.hasStoredFaults)
     )
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
+
+    fun selectTarget(target: AdapterTarget) {
+        if (_uiState.value.selectedTarget == target) return
+
+        val wasActive = _uiState.value.isConnected || _uiState.value.isBusyConnecting
+        if (wasActive) {
+            disconnect()
+        }
+
+        _uiState.update {
+            it.copy(
+                selectedTarget = target,
+                connectionState = ConnectionState.DISCONNECTED,
+                connectionError = null,
+                adapterInfo = null,
+                rpm = null,
+                speedKmh = null,
+                coolantTempC = null,
+                dtcs = emptyList(),
+                hasScannedDtcs = false,
+                dtcFeedbackMessage = null,
+                statusMessage = when (target) {
+                    AdapterTarget.MockEcu -> "Mock ECU ready"
+                    is AdapterTarget.BluetoothDevice -> "${target.info.name} selected"
+                },
+                mockHasFaults = mockTransport.hasStoredFaults
+            )
+        }
+    }
+
+    fun updatePairedDevices(result: PairedDevicesResult) {
+        _uiState.update { state ->
+            when (result) {
+                is PairedDevicesResult.Success -> state.copy(
+                    pairedDevices = result.devices,
+                    bluetoothState = BluetoothListState.LOADED
+                )
+
+                PairedDevicesResult.PermissionDenied -> state.copy(
+                    pairedDevices = emptyList(),
+                    bluetoothState = BluetoothListState.PERMISSION_DENIED
+                )
+
+                PairedDevicesResult.BluetoothDisabled -> state.copy(
+                    pairedDevices = emptyList(),
+                    bluetoothState = BluetoothListState.BLUETOOTH_DISABLED
+                )
+
+                PairedDevicesResult.BluetoothUnavailable -> state.copy(
+                    pairedDevices = emptyList(),
+                    bluetoothState = BluetoothListState.BLUETOOTH_UNAVAILABLE
+                )
+            }
+        }
+    }
+
+    fun onBluetoothPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                bluetoothState = BluetoothListState.PERMISSION_DENIED,
+                connectionError = if (it.selectedTarget is AdapterTarget.BluetoothDevice) {
+                    "Bluetooth permissions are required to connect to a paired ELM327 adapter."
+                } else {
+                    it.connectionError
+                }
+            )
+        }
+    }
 
     fun toggleConnection() {
         when (_uiState.value.connectionState) {
@@ -83,37 +185,68 @@ class ScannerViewModel(
             return
         }
 
+        val target = _uiState.value.selectedTarget
         _uiState.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
                 statusMessage = "Initializing ELM327…",
+                connectionError = null,
                 dtcFeedbackMessage = null
             )
         }
 
         vmScope.launch {
-            try {
-                val initResponses = withContext(ioDispatcher) {
-                    transport.connect()
-                    protocol.initialize()
+            val transport = try {
+                transportFactory(target)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        connectionState = ConnectionState.ERROR,
+                        statusMessage = "Connection failed",
+                        connectionError = e.message ?: "Unable to initialize transport."
+                    )
                 }
-                val adapterBanner = initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
+                return@launch
+            }
+
+            val protocol = ElmProtocol(transport)
+            activeTransport = transport
+            activeProtocol = protocol
+
+            try {
+                val adapterBanner = withContext(ioDispatcher) {
+                    transport.connect()
+                    if (transport.initializesOnConnect) {
+                        transport.adapterInfo ?: "ELM327"
+                    } else {
+                        val initResponses = protocol.initialize()
+                        initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.CONNECTED,
-                        statusMessage = if (it.isMockTransport) "Mock ECU" else adapterBanner,
+                        statusMessage = it.activeTargetName,
+                        connectionError = null,
                         adapterInfo = adapterBanner,
-                        mockHasFaults = (transport as? MockEcuTransport)?.hasStoredFaults ?: false
+                        mockHasFaults = mockTransport.hasStoredFaults
                     )
                 }
                 startPolling()
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                try {
+                    withContext(ioDispatcher) { transport.disconnect() }
+                } catch (_: Exception) {
+                }
+                val message = e.message ?: "Connection failed"
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.ERROR,
-                        statusMessage = e.message ?: "Connection failed",
+                        statusMessage = "Error",
+                        connectionError = message,
+                        adapterInfo = null,
                         rpm = null,
                         speedKmh = null,
                         coolantTempC = null
@@ -127,15 +260,16 @@ class ScannerViewModel(
         pollingJob?.cancel()
         pollingJob = null
 
+        val transportToClose = activeTransport
         vmScope.launch {
             try {
                 withContext(ioDispatcher) {
-                    transport.disconnect()
+                    transportToClose.disconnect()
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {
-                // Ensure UI transitions cleanly to disconnected even if close throws.
+                // Ensure UI transitions cleanly even if closing the socket throws.
             } finally {
                 _uiState.update {
                     it.copy(
@@ -162,6 +296,7 @@ class ScannerViewModel(
             it.copy(isScanningDtcs = true, dtcFeedbackMessage = null)
         }
 
+        val protocol = activeProtocol
         vmScope.launch {
             try {
                 val codes = withContext(ioDispatcher) {
@@ -178,7 +313,7 @@ class ScannerViewModel(
                         hasScannedDtcs = true,
                         isScanningDtcs = false,
                         dtcFeedbackMessage = summary,
-                        mockHasFaults = (transport as? MockEcuTransport)?.hasStoredFaults ?: false
+                        mockHasFaults = mockTransport.hasStoredFaults
                     )
                 }
             } catch (ce: CancellationException) {
@@ -203,6 +338,7 @@ class ScannerViewModel(
             it.copy(isClearingDtcs = true, dtcFeedbackMessage = null)
         }
 
+        val protocol = activeProtocol
         vmScope.launch {
             try {
                 val cleared = withContext(ioDispatcher) {
@@ -218,7 +354,7 @@ class ScannerViewModel(
                         } else {
                             "ECU did not acknowledge Mode 04 clear request."
                         },
-                        mockHasFaults = (transport as? MockEcuTransport)?.hasStoredFaults ?: false
+                        mockHasFaults = mockTransport.hasStoredFaults
                     )
                 }
             } catch (ce: CancellationException) {
@@ -235,8 +371,8 @@ class ScannerViewModel(
     }
 
     fun resetMockFaults() {
-        val mock = transport as? MockEcuTransport ?: return
-        mock.resetFaults()
+        if (!_uiState.value.isMockTransport) return
+        mockTransport.resetFaults()
         _uiState.update {
             it.copy(
                 mockHasFaults = true,
@@ -247,6 +383,7 @@ class ScannerViewModel(
 
     private fun startPolling() {
         pollingJob?.cancel()
+        val protocol = activeProtocol
         pollingJob = vmScope.launch {
             while (isActive && _uiState.value.isConnected) {
                 try {
@@ -270,7 +407,8 @@ class ScannerViewModel(
                     _uiState.update {
                         it.copy(
                             connectionState = ConnectionState.ERROR,
-                            statusMessage = e.message ?: "Telemetry error"
+                            statusMessage = "Error",
+                            connectionError = e.message ?: "Telemetry stream interrupted."
                         )
                     }
                     break
@@ -282,10 +420,11 @@ class ScannerViewModel(
 
     override fun onCleared() {
         pollingJob?.cancel()
+        val transportToClose = activeTransport
         val scopeToCancel = vmScope
         scopeToCancel.launch(ioDispatcher) {
             try {
-                transport.disconnect()
+                transportToClose.disconnect()
             } catch (_: Exception) {
             } finally {
                 scopeToCancel.cancel()

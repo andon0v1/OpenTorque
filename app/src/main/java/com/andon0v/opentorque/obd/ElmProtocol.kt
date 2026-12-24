@@ -9,7 +9,7 @@ import java.util.Locale
  * Pure Kotlin ELM327 protocol handler with zero Android framework dependencies.
  *
  * Enforces ELM327 half-duplex safety by serializing every command through a [Mutex]
- * and verifying the `>` prompt terminator before returning control to callers.
+ * and verifying the `>` prompt terminator when the transport preserves raw delimiters.
  */
 class ElmProtocol(
     private val transport: ObdTransport
@@ -27,20 +27,20 @@ class ElmProtocol(
     }
 
     /**
-     * Sends a single AT or OBD-II command under the half-duplex mutex, validates the `>` prompt,
-     * and strips the prompt and echoed command text if present.
+     * Sends a single AT or OBD-II command under the half-duplex mutex, validates the `>` prompt
+     * if preserved by the transport, and strips prompt, line endings, `SEARCHING...`, and echo text.
      */
     suspend fun sendRawCommand(command: String): String = commandMutex.withLock {
         val trimmedCommand = command.trim()
         require(trimmedCommand.isNotEmpty()) { "Command must not be blank" }
 
         val rawResponse = transport.sendCommand(trimmedCommand)
-        if (!rawResponse.contains(PROMPT_CHAR)) {
+        if (transport.preservesPromptDelimiter && !rawResponse.contains(PROMPT_CHAR)) {
             throw ElmProtocolException(
                 "Missing ELM327 prompt '>' in response for '$trimmedCommand': '$rawResponse'"
             )
         }
-        stripPromptAndEcho(trimmedCommand, rawResponse)
+        sanitizeResponse(rawResponse = rawResponse, command = trimmedCommand)
     }
 
     suspend fun readRpm(): Double? {
@@ -75,22 +75,6 @@ class ElmProtocol(
         }
     }
 
-    internal fun stripPromptAndEcho(command: String, rawResponse: String): String {
-        val normalizedCmd = command.trim().uppercase(Locale.US).replace(" ", "")
-        val upToPrompt = rawResponse.substringBefore(PROMPT_CHAR)
-        val lines = upToPrompt
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .filterNot { line ->
-                line.uppercase(Locale.US).replace(" ", "") == normalizedCmd
-            }
-            .toList()
-        return lines.joinToString("\n")
-    }
-
     companion object {
         const val PROMPT_CHAR = '>'
 
@@ -108,6 +92,30 @@ class ElmProtocol(
         const val CMD_COOLANT_TEMP = "0105"
         const val CMD_READ_DTCS = "03"
         const val CMD_CLEAR_DTCS = "04"
+
+        /**
+         * Strips the `>` prompt delimiter (and anything after it), `\r`/`\n` wrappers,
+         * `SEARCHING...` status lines, and an optional echoed [command] line.
+         *
+         * Preserves `\n` between distinct payload lines so multi-ECU Mode `03` frames remain
+         * individually parseable. Single-line responses contain no `\r`, `\n`, or `>`.
+         */
+        fun sanitizeResponse(rawResponse: String, command: String = ""): String {
+            val normalizedCmd = command.trim().uppercase(Locale.US).replace(" ", "")
+            val upToPrompt = rawResponse.substringBefore(PROMPT_CHAR)
+            return upToPrompt
+                .replace("\r\n", "\n")
+                .replace('\r', '\n')
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .filterNot { line -> line.uppercase(Locale.US).startsWith("SEARCHING") }
+                .filterNot { line ->
+                    normalizedCmd.isNotEmpty() &&
+                        line.uppercase(Locale.US).replace(" ", "") == normalizedCmd
+                }
+                .joinToString("\n")
+        }
     }
 }
 
