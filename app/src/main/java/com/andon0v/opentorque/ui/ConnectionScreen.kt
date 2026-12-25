@@ -29,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
+import com.andon0v.opentorque.ui.theme.AccentAmberDim
 import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCrimsonDim
 import com.andon0v.opentorque.ui.theme.AccentCyan
@@ -60,6 +63,8 @@ fun ConnectionScreen(
     uiState: ScannerUiState,
     onSelectTarget: (AdapterTarget) -> Unit,
     onToggleConnection: () -> Unit,
+    onCancelReconnect: () -> Unit,
+    onAutoReconnectChange: (Boolean) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
@@ -81,9 +86,64 @@ fun ConnectionScreen(
             )
         }
 
+        if (uiState.isReconnecting) {
+            item {
+                ReconnectStatusPill(
+                    attempt = uiState.reconnectAttempt,
+                    maxAttempts = uiState.reconnectMaxAttempts,
+                    delayMs = uiState.reconnectDelayMs,
+                    onCancel = onCancelReconnect
+                )
+            }
+        }
+
         if (uiState.connectionError != null) {
             item {
                 ErrorBannerCard(message = uiState.connectionError)
+            }
+        }
+
+        // Auto-reconnect toggle + saved last adapter info
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = CockpitSurface),
+                border = BorderStroke(1.dp, CockpitOutline)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-Reconnect",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        val savedText = uiState.savedAdapter?.let {
+                            "Last: ${it.name} (${it.type})"
+                        } ?: "Retries 1s, 2s, 4s on unexpected drop"
+                        Text(
+                            text = savedText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = uiState.autoReconnectEnabled,
+                        onCheckedChange = onAutoReconnectChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = CockpitBackground,
+                            checkedTrackColor = AccentCyan,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = CockpitBackground
+                        )
+                    )
+                }
             }
         }
 
@@ -99,7 +159,7 @@ fun ConnectionScreen(
         item {
             AdapterOptionCard(
                 title = "Mock ECU (Simulator)",
-                subtitle = "Built-in ELM327 v1.5 • Live PIDs, Freeze Frame & DTCs",
+                subtitle = "Built-in ELM327 v1.5 • Live PIDs, Readiness, Freeze Frame & DTCs",
                 isSelected = uiState.selectedTarget is AdapterTarget.MockEcu,
                 isConnected = uiState.isConnected && uiState.selectedTarget is AdapterTarget.MockEcu,
                 icon = AutomotiveIcons.Simulator,
@@ -133,11 +193,7 @@ fun ConnectionScreen(
                             color = AccentAmber
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Stop Scan",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AccentAmber
-                        )
+                        Text("Stop Scan", style = MaterialTheme.typography.labelLarge, color = AccentAmber)
                     } else {
                         Icon(
                             imageVector = AutomotiveIcons.Scan,
@@ -146,20 +202,14 @@ fun ConnectionScreen(
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Scan BLE",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AccentCyan
-                        )
+                        Text("Scan BLE", style = MaterialTheme.typography.labelLarge, color = AccentCyan)
                     }
                 }
             }
         }
 
         if (uiState.bleScanError != null) {
-            item {
-                ErrorBannerCard(message = uiState.bleScanError)
-            }
+            item { ErrorBannerCard(message = uiState.bleScanError) }
         }
 
         if (uiState.bleDevices.isEmpty()) {
@@ -173,9 +223,7 @@ fun ConnectionScreen(
                     },
                     actionLabel = if (!uiState.isBleScanning && uiState.bluetoothState == BluetoothListState.LOADED) {
                         "Scan BLE"
-                    } else {
-                        null
-                    },
+                    } else null,
                     onActionClick = onToggleBleScan
                 )
             }
@@ -222,58 +270,46 @@ fun ConnectionScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Refresh",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AccentCyan
-                    )
+                    Text("Refresh", style = MaterialTheme.typography.labelLarge, color = AccentCyan)
                 }
             }
         }
 
         when (uiState.bluetoothState) {
-            BluetoothListState.NOT_LOADED -> {
-                item {
-                    BluetoothNoticeCard(
-                        title = "Load Paired Adapters",
-                        description = "Grant Bluetooth permissions to list paired ELM327 Classic adapters or scan BLE 4.0 dongles.",
-                        actionLabel = "Grant Permissions & Load",
-                        onActionClick = onRequestPermissions
-                    )
-                }
+            BluetoothListState.NOT_LOADED -> item {
+                BluetoothNoticeCard(
+                    title = "Load Paired Adapters",
+                    description = "Grant Bluetooth permissions to list paired ELM327 Classic adapters or scan BLE 4.0 dongles.",
+                    actionLabel = "Grant Permissions & Load",
+                    onActionClick = onRequestPermissions
+                )
             }
 
-            BluetoothListState.PERMISSION_DENIED -> {
-                item {
-                    BluetoothNoticeCard(
-                        title = "Bluetooth Permission Required",
-                        description = "Android 12+ requires Nearby Devices permission (BLUETOOTH_CONNECT & BLUETOOTH_SCAN) to access OBD-II adapters.",
-                        actionLabel = "Grant Permissions",
-                        onActionClick = onRequestPermissions,
-                        isWarning = true
-                    )
-                }
+            BluetoothListState.PERMISSION_DENIED -> item {
+                BluetoothNoticeCard(
+                    title = "Bluetooth Permission Required",
+                    description = "Android 12+ requires Nearby Devices permission (BLUETOOTH_CONNECT & BLUETOOTH_SCAN) to access OBD-II adapters.",
+                    actionLabel = "Grant Permissions",
+                    onActionClick = onRequestPermissions,
+                    isWarning = true
+                )
             }
 
-            BluetoothListState.BLUETOOTH_UNAVAILABLE -> {
-                item {
-                    BluetoothNoticeCard(
-                        title = "Bluetooth Unavailable",
-                        description = "This device or emulator does not have Bluetooth hardware. You can continue testing with the Mock ECU simulator."
-                    )
-                }
+            BluetoothListState.BLUETOOTH_UNAVAILABLE -> item {
+                BluetoothNoticeCard(
+                    title = "Bluetooth Unavailable",
+                    description = "This device or emulator does not have Bluetooth hardware. You can continue testing with the Mock ECU simulator."
+                )
             }
 
-            BluetoothListState.BLUETOOTH_DISABLED -> {
-                item {
-                    BluetoothNoticeCard(
-                        title = "Bluetooth Is Turned Off",
-                        description = "Turn on Bluetooth to view paired Classic adapters or scan for BLE 4.0 OBD-II dongles.",
-                        actionLabel = "Turn On Bluetooth",
-                        onActionClick = onEnableBluetooth,
-                        isWarning = true
-                    )
-                }
+            BluetoothListState.BLUETOOTH_DISABLED -> item {
+                BluetoothNoticeCard(
+                    title = "Bluetooth Is Turned Off",
+                    description = "Turn on Bluetooth to view paired Classic adapters or scan for BLE 4.0 OBD-II dongles.",
+                    actionLabel = "Turn On Bluetooth",
+                    onActionClick = onEnableBluetooth,
+                    isWarning = true
+                )
             }
 
             BluetoothListState.LOADED -> {
@@ -306,13 +342,54 @@ fun ConnectionScreen(
         }
 
         if (uiState.bluetoothState != BluetoothListState.BLUETOOTH_UNAVAILABLE) {
-            item {
-                PairNewAdapterCard(onPairClick = onPairNewAdapter)
-            }
+            item { PairNewAdapterCard(onPairClick = onPairNewAdapter) }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(6.dp))
+        item { Spacer(modifier = Modifier.height(6.dp)) }
+    }
+}
+
+@Composable
+fun ReconnectStatusPill(
+    attempt: Int,
+    maxAttempts: Int,
+    delayMs: Long,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = AccentAmberDim),
+        border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = AccentAmber
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Reconnecting ($attempt/$maxAttempts)…",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = AccentAmber
+                )
+                Text(
+                    text = "Next attempt in ${(delayMs / 1000L).coerceAtLeast(1L)}s",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+            }
+            TextButton(onClick = onCancel) {
+                Text("Cancel", color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
@@ -496,11 +573,7 @@ private fun ErrorBannerCard(message: String) {
                 tint = AccentCrimson,
                 modifier = Modifier.size(20.dp)
             )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary
-            )
+            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
         }
     }
 }
@@ -560,11 +633,7 @@ private fun AdapterOptionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary
-                    )
+                    Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     if (badgeLabel != null) {
                         Box(
                             modifier = Modifier
@@ -627,11 +696,7 @@ private fun BluetoothNoticeCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isWarning) AccentAmber else TextPrimary
             )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
+            Text(text = description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             if (actionLabel != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Button(

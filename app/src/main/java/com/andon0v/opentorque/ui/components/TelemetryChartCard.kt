@@ -40,11 +40,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.andon0v.opentorque.obd.AlertLevel
+import com.andon0v.opentorque.obd.TelemetryThresholds
+import com.andon0v.opentorque.obd.ThresholdEvaluator
 import com.andon0v.opentorque.ui.ChartMetric
 import com.andon0v.opentorque.ui.TelemetryChartHistory
 import com.andon0v.opentorque.ui.UnitConverter
 import com.andon0v.opentorque.ui.UnitSystem
 import com.andon0v.opentorque.ui.theme.AccentAmber
+import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCyan
 import com.andon0v.opentorque.ui.theme.CockpitBackground
 import com.andon0v.opentorque.ui.theme.CockpitOutline
@@ -62,7 +66,8 @@ fun TelemetryChartCard(
     unitSystem: UnitSystem,
     isPaused: Boolean,
     onTogglePause: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thresholds: TelemetryThresholds = TelemetryThresholds()
 ) {
     var selectedMetric by remember { mutableStateOf(ChartMetric.RPM) }
     val isImperial = unitSystem == UnitSystem.IMPERIAL
@@ -82,9 +87,29 @@ fun TelemetryChartCard(
         }
     }
 
-    val accentColor = when (selectedMetric) {
+    val baseAccentColor = when (selectedMetric) {
         ChartMetric.RPM, ChartMetric.SPEED, ChartMetric.THROTTLE -> AccentCyan
         ChartMetric.COOLANT, ChartMetric.VOLTAGE, ChartMetric.LOAD -> AccentAmber
+    }
+    val alertLevel = when (selectedMetric) {
+        ChartMetric.COOLANT -> ThresholdEvaluator.evaluateCoolant(
+            history.coolantC.lastOrNull()?.roundToInt(),
+            thresholds
+        )
+        ChartMetric.VOLTAGE -> ThresholdEvaluator.evaluateVoltage(
+            history.voltageV.lastOrNull()?.toDouble(),
+            thresholds
+        )
+        ChartMetric.LOAD -> ThresholdEvaluator.evaluateEngineLoad(
+            history.engineLoadPct.lastOrNull()?.toDouble(),
+            thresholds
+        )
+        else -> AlertLevel.NORMAL
+    }
+    val accentColor = when (alertLevel) {
+        AlertLevel.CRITICAL -> AccentCrimson
+        AlertLevel.WARNING -> AccentAmber
+        AlertLevel.NORMAL -> baseAccentColor
     }
 
     val unitLabel = if (isImperial) selectedMetric.unitImperial else selectedMetric.unitMetric

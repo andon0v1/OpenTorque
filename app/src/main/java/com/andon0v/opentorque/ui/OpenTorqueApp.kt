@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,12 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andon0v.opentorque.logging.TripFileInfo
+import com.andon0v.opentorque.obd.TelemetryThresholds
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
+import com.andon0v.opentorque.ui.components.NightHudOverlay
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCyan
@@ -73,6 +78,8 @@ fun OpenTorqueApp(
     uiState: ScannerUiState,
     appVersionName: String,
     onToggleConnection: () -> Unit,
+    onCancelReconnect: () -> Unit,
+    onAutoReconnectChange: (Boolean) -> Unit,
     onSelectTarget: (AdapterTarget) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
@@ -80,9 +87,16 @@ fun OpenTorqueApp(
     onPairNewAdapter: () -> Unit,
     onToggleBleScan: () -> Unit,
     onToggleChartPause: () -> Unit,
+    onSelectPreset: (CockpitPreset) -> Unit,
+    onToggleGaugeVisibility: (GaugeId) -> Unit,
+    onNightHudChange: (Boolean) -> Unit,
+    onUpdateThresholds: (TelemetryThresholds) -> Unit,
+    onHapticAlertsChange: (Boolean) -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
+    onLoadReadiness: () -> Unit,
     onLoadFreezeFrame: () -> Unit,
+    onExportSessionBundle: () -> Unit,
     onResetMockFaults: () -> Unit,
     onToggleTripRecording: () -> Unit,
     onRefreshSavedTrips: () -> Unit,
@@ -91,13 +105,24 @@ fun OpenTorqueApp(
     onAcceptDisclaimer: () -> Unit,
     onKeepScreenAwakeChange: (Boolean) -> Unit,
     onUnitSystemChange: (UnitSystem) -> Unit,
+    onExportCustomPidsJson: () -> String,
+    onImportCustomPidsJson: (String) -> Result<Int>,
     onExportRawLogs: () -> String,
     onClearRawLogs: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRawConsole by remember { mutableStateOf(false) }
+    var showCustomPids by remember { mutableStateOf(false) }
     var showManualDisclaimer by remember { mutableStateOf(false) }
+
+    // Subtle haptic pulse when a warning/critical threshold is newly breached.
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(uiState.alertPulseToken) {
+        if (uiState.alertPulseToken > 0L && uiState.hapticAlertsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
 
     val view = LocalView.current
     val keepScreenOn = uiState.shouldKeepScreenOn
@@ -113,16 +138,18 @@ fun OpenTorqueApp(
         }
     }
 
+    if (uiState.isNightHudEnabled) {
+        NightHudOverlay(
+            uiState = uiState,
+            onExit = { onNightHudChange(false) }
+        )
+        return
+    }
+
     if (!uiState.hasAcceptedDisclaimer) {
-        SafetyDisclaimerDialog(
-            onAccept = onAcceptDisclaimer,
-            dismissible = false
-        )
+        SafetyDisclaimerDialog(onAccept = onAcceptDisclaimer, dismissible = false)
     } else if (showManualDisclaimer) {
-        SafetyDisclaimerDialog(
-            onAccept = { showManualDisclaimer = false },
-            dismissible = true
-        )
+        SafetyDisclaimerDialog(onAccept = { showManualDisclaimer = false }, dismissible = true)
     }
 
     if (showSettingsSheet) {
@@ -131,15 +158,34 @@ fun OpenTorqueApp(
             appVersionName = appVersionName,
             onDismiss = { showSettingsSheet = false },
             onKeepScreenAwakeChange = onKeepScreenAwakeChange,
+            onHapticAlertsChange = onHapticAlertsChange,
             onUnitSystemChange = onUnitSystemChange,
+            onToggleGaugeVisibility = onToggleGaugeVisibility,
+            onUpdateThresholds = onUpdateThresholds,
             onOpenRawConsole = {
                 showSettingsSheet = false
                 showRawConsole = true
+            },
+            onOpenCustomPids = {
+                showSettingsSheet = false
+                showCustomPids = true
+            },
+            onExportSessionBundle = {
+                showSettingsSheet = false
+                onExportSessionBundle()
             },
             onShowDisclaimer = {
                 showSettingsSheet = false
                 showManualDisclaimer = true
             }
+        )
+    }
+
+    if (showCustomPids) {
+        CustomPidsDialog(
+            initialJson = onExportCustomPidsJson(),
+            onImportJson = onImportCustomPidsJson,
+            onDismiss = { showCustomPids = false }
         )
     }
 
@@ -153,11 +199,12 @@ fun OpenTorqueApp(
     }
 
     val statusDotColor by animateColorAsState(
-        targetValue = when (uiState.connectionState) {
-            ConnectionState.CONNECTED -> AccentEmerald
-            ConnectionState.CONNECTING -> AccentAmber
-            ConnectionState.ERROR -> AccentCrimson
-            ConnectionState.DISCONNECTED -> TextMuted
+        targetValue = when {
+            uiState.isReconnecting -> AccentAmber
+            uiState.connectionState == ConnectionState.CONNECTED -> AccentEmerald
+            uiState.connectionState == ConnectionState.CONNECTING -> AccentAmber
+            uiState.connectionState == ConnectionState.ERROR -> AccentCrimson
+            else -> TextMuted
         },
         label = "status_dot_color"
     )
@@ -191,11 +238,12 @@ fun OpenTorqueApp(
                                         .background(statusDotColor)
                                 )
                                 Text(
-                                    text = when (uiState.connectionState) {
-                                        ConnectionState.CONNECTED -> "Connected • ${uiState.activeTargetName}"
-                                        ConnectionState.CONNECTING -> "Connecting…"
-                                        ConnectionState.ERROR -> "Error"
-                                        ConnectionState.DISCONNECTED -> "Disconnected • ${uiState.activeTargetName}"
+                                    text = when {
+                                        uiState.isReconnecting -> "Reconnecting (${uiState.reconnectAttempt}/${uiState.reconnectMaxAttempts})…"
+                                        uiState.connectionState == ConnectionState.CONNECTED -> "Connected • ${uiState.activeTargetName}"
+                                        uiState.connectionState == ConnectionState.CONNECTING -> "Connecting…"
+                                        uiState.connectionState == ConnectionState.ERROR -> "Error"
+                                        else -> "Disconnected • ${uiState.activeTargetName}"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextSecondary,
@@ -220,11 +268,7 @@ fun OpenTorqueApp(
                             enabled = !uiState.isBusyConnecting,
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            border = if (uiState.isConnected) {
-                                BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.6f))
-                            } else {
-                                null
-                            },
+                            border = if (uiState.isConnected) BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.6f)) else null,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (uiState.isConnected) CockpitBackground else AccentCyan,
                                 contentColor = if (uiState.isConnected) AccentCrimson else CockpitBackground,
@@ -252,10 +296,7 @@ fun OpenTorqueApp(
         bottomBar = {
             Column {
                 HorizontalDivider(thickness = 1.dp, color = CockpitOutline)
-                NavigationBar(
-                    containerColor = CockpitSurface,
-                    tonalElevation = 0.dp
-                ) {
+                NavigationBar(containerColor = CockpitSurface, tonalElevation = 0.dp) {
                     val navColors = NavigationBarItemDefaults.colors(
                         selectedIconColor = AccentCyan,
                         selectedTextColor = AccentCyan,
@@ -267,19 +308,8 @@ fun OpenTorqueApp(
                     NavigationBarItem(
                         selected = selectedTab == AppTab.DASHBOARD,
                         onClick = { selectedTab = AppTab.DASHBOARD },
-                        icon = {
-                            Icon(
-                                imageVector = AutomotiveIcons.Dashboard,
-                                contentDescription = AppTab.DASHBOARD.label,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = AppTab.DASHBOARD.label,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        },
+                        icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
+                        label = { Text(AppTab.DASHBOARD.label, style = MaterialTheme.typography.labelMedium) },
                         colors = navColors
                     )
 
@@ -290,47 +320,24 @@ fun OpenTorqueApp(
                             BadgedBox(
                                 badge = {
                                     if (uiState.dtcs.isNotEmpty()) {
-                                        Badge(
-                                            containerColor = AccentCrimson,
-                                            contentColor = TextPrimary
-                                        ) {
-                                            Text(text = uiState.dtcs.size.toString())
+                                        Badge(containerColor = AccentCrimson, contentColor = TextPrimary) {
+                                            Text(uiState.dtcs.size.toString())
                                         }
                                     }
                                 }
                             ) {
-                                Icon(
-                                    imageVector = AutomotiveIcons.Warning,
-                                    contentDescription = AppTab.FAULTS.label,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Icon(AutomotiveIcons.Warning, AppTab.FAULTS.label, Modifier.size(22.dp))
                             }
                         },
-                        label = {
-                            Text(
-                                text = AppTab.FAULTS.label,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        },
+                        label = { Text(AppTab.FAULTS.label, style = MaterialTheme.typography.labelMedium) },
                         colors = navColors
                     )
 
                     NavigationBarItem(
                         selected = selectedTab == AppTab.CONNECTION,
                         onClick = { selectedTab = AppTab.CONNECTION },
-                        icon = {
-                            Icon(
-                                imageVector = AutomotiveIcons.Bluetooth,
-                                contentDescription = AppTab.CONNECTION.label,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = AppTab.CONNECTION.label,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        },
+                        icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
+                        label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium) },
                         colors = navColors
                     )
                 }
@@ -341,6 +348,9 @@ fun OpenTorqueApp(
             AppTab.DASHBOARD -> DashboardScreen(
                 uiState = uiState,
                 onConnectClick = onToggleConnection,
+                onCancelReconnect = onCancelReconnect,
+                onSelectPreset = onSelectPreset,
+                onOpenNightHud = { onNightHudChange(true) },
                 onToggleTripRecording = onToggleTripRecording,
                 onRefreshSavedTrips = onRefreshSavedTrips,
                 onDeleteTrip = onDeleteTrip,
@@ -353,7 +363,9 @@ fun OpenTorqueApp(
                 uiState = uiState,
                 onScanClick = onScanDtcs,
                 onClearClick = onClearDtcs,
+                onLoadReadinessClick = onLoadReadiness,
                 onLoadFreezeFrameClick = onLoadFreezeFrame,
+                onExportSessionBundle = onExportSessionBundle,
                 onResetMockFaultsClick = onResetMockFaults,
                 modifier = Modifier.padding(innerPadding)
             )
@@ -362,6 +374,8 @@ fun OpenTorqueApp(
                 uiState = uiState,
                 onSelectTarget = onSelectTarget,
                 onToggleConnection = onToggleConnection,
+                onCancelReconnect = onCancelReconnect,
+                onAutoReconnectChange = onAutoReconnectChange,
                 onRefreshDevices = onRefreshDevices,
                 onRequestPermissions = onRequestPermissions,
                 onEnableBluetooth = onEnableBluetooth,

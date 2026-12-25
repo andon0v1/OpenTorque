@@ -48,6 +48,7 @@ import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
 import com.andon0v.opentorque.obd.PidDecoder
+import com.andon0v.opentorque.obd.ReadinessStatus
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentAmberDim
@@ -79,7 +80,9 @@ fun FaultScannerScreen(
     uiState: ScannerUiState,
     onScanClick: () -> Unit,
     onClearClick: () -> Unit,
+    onLoadReadinessClick: () -> Unit,
     onLoadFreezeFrameClick: () -> Unit,
+    onExportSessionBundle: () -> Unit,
     onResetMockFaultsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -87,11 +90,7 @@ fun FaultScannerScreen(
     var activeFilter by remember { mutableStateOf(DtcFilter.ALL) }
 
     val filteredDtcs = remember(uiState.dtcs, activeFilter) {
-        if (activeFilter.status == null) {
-            uiState.dtcs
-        } else {
-            uiState.dtcs.filter { it.status == activeFilter.status }
-        }
+        if (activeFilter.status == null) uiState.dtcs else uiState.dtcs.filter { it.status == activeFilter.status }
     }
 
     if (showClearConfirmDialog) {
@@ -135,9 +134,7 @@ fun FaultScannerScreen(
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            FaultSummaryCard(uiState = uiState)
-        }
+        item { FaultSummaryCard(uiState = uiState) }
 
         // Primary Actions: Scan Codes / Clear Codes
         item {
@@ -168,11 +165,7 @@ fun FaultScannerScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Scanning…", style = MaterialTheme.typography.labelLarge)
                     } else {
-                        Icon(
-                            imageVector = AutomotiveIcons.Scan,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(imageVector = AutomotiveIcons.Scan, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Scan Codes", style = MaterialTheme.typography.labelLarge)
                     }
@@ -189,9 +182,7 @@ fun FaultScannerScreen(
                         width = 1.dp,
                         color = if (uiState.isConnected && uiState.dtcs.any { it.status != DtcStatus.PERMANENT }) {
                             AccentCrimson
-                        } else {
-                            CockpitOutline
-                        }
+                        } else CockpitOutline
                     ),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = AccentCrimson,
@@ -210,11 +201,7 @@ fun FaultScannerScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Clearing…", style = MaterialTheme.typography.labelLarge)
                     } else {
-                        Icon(
-                            imageVector = AutomotiveIcons.Clear,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(imageVector = AutomotiveIcons.Clear, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Clear Codes", style = MaterialTheme.typography.labelLarge)
                     }
@@ -222,41 +209,74 @@ fun FaultScannerScreen(
             }
         }
 
-        // Mode 02 Freeze Frame Action Button
+        // Secondary actions: Readiness (0101) & Freeze Frame (02)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onLoadReadinessClick,
+                    enabled = uiState.isConnected && !uiState.isLoadingReadiness,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (uiState.isConnected) AccentEmerald.copy(alpha = 0.7f) else CockpitOutline
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = AccentEmerald,
+                        disabledContentColor = TextMuted
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                ) {
+                    Text(
+                        text = if (uiState.isLoadingReadiness) "Loading…" else "Readiness (0101)",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onLoadFreezeFrameClick,
+                    enabled = uiState.isConnected && !uiState.isLoadingFreezeFrame,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (uiState.isConnected) AccentAmber.copy(alpha = 0.7f) else CockpitOutline
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = AccentAmber,
+                        disabledContentColor = TextMuted
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                ) {
+                    Text(
+                        text = if (uiState.isLoadingFreezeFrame) "Loading…" else "Freeze Frame (02)",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+
+        // Export Session Bundle (.zip)
         item {
             OutlinedButton(
-                onClick = onLoadFreezeFrameClick,
-                enabled = uiState.isConnected && !uiState.isLoadingFreezeFrame,
+                onClick = onExportSessionBundle,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (uiState.isConnected) AccentAmber.copy(alpha = 0.7f) else CockpitOutline
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = AccentAmber,
-                    disabledContentColor = TextMuted
-                ),
+                border = BorderStroke(1.dp, CockpitOutline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(40.dp)
             ) {
-                if (uiState.isLoadingFreezeFrame) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = AccentAmber
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Reading Mode 02 Freeze Frame…", style = MaterialTheme.typography.labelLarge)
-                } else {
-                    Icon(
-                        imageVector = AutomotiveIcons.FreezeFrame,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("View Freeze Frame (Mode 02)", style = MaterialTheme.typography.labelLarge)
-                }
+                Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Export Session Bundle (.zip)", style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -271,14 +291,23 @@ fun FaultScannerScreen(
             }
         }
 
-        // Mode 02 Freeze Frame Snapshot Card
-        if (uiState.freezeFrame != null) {
+        // Mode 0101 Readiness Monitors Card
+        if (uiState.readinessStatus != null) {
+            item { ReadinessMonitorsCard(status = uiState.readinessStatus) }
+        } else if (uiState.readinessMessage != null) {
             item {
-                FreezeFrameCard(
-                    snapshot = uiState.freezeFrame,
-                    unitSystem = uiState.unitSystem
+                Text(
+                    text = uiState.readinessMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AccentAmber,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
+        }
+
+        // Mode 02 Freeze Frame Snapshot Card
+        if (uiState.freezeFrame != null) {
+            item { FreezeFrameCard(snapshot = uiState.freezeFrame, unitSystem = uiState.unitSystem) }
         } else if (uiState.freezeFrameMessage != null) {
             item {
                 Text(
@@ -290,7 +319,7 @@ fun FaultScannerScreen(
             }
         }
 
-        // Status Filter Chips (All / Stored / Pending / Permanent)
+        // Status Filter Chips
         if (uiState.hasScannedDtcs && uiState.dtcs.isNotEmpty()) {
             item {
                 Row(
@@ -300,26 +329,16 @@ fun FaultScannerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DtcFilter.entries.forEach { filter ->
-                        val count = if (filter.status == null) {
-                            uiState.dtcs.size
-                        } else {
-                            uiState.dtcs.count { it.status == filter.status }
-                        }
+                        val count = if (filter.status == null) uiState.dtcs.size else uiState.dtcs.count { it.status == filter.status }
                         val accent = when (filter.status) {
                             DtcStatus.STORED -> AccentCrimson
                             DtcStatus.PENDING -> AccentAmber
-                            DtcStatus.PERMANENT -> AccentCyan
-                            null -> AccentCyan
+                            DtcStatus.PERMANENT, null -> AccentCyan
                         }
                         FilterChip(
                             selected = activeFilter == filter,
                             onClick = { activeFilter = filter },
-                            label = {
-                                Text(
-                                    text = "${filter.label} ($count)",
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            },
+                            label = { Text("${filter.label} ($count)", style = MaterialTheme.typography.labelMedium) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CockpitSurfaceHigh,
                                 selectedLabelColor = accent,
@@ -338,65 +357,115 @@ fun FaultScannerScreen(
             }
         }
 
-        // Fault List or Empty States
         when {
-            !uiState.isConnected -> {
-                item {
-                    EmptyFaultStateCard(
-                        title = "Not Connected",
-                        description = "Connect to the Mock ECU or a paired ELM327 adapter to scan Stored, Pending, and Permanent codes."
-                    )
-                }
+            !uiState.isConnected -> item {
+                EmptyFaultStateCard(
+                    title = "Not Connected",
+                    description = "Connect to the Mock ECU or an ELM327 adapter to scan DTCs, Mode 0101 readiness, and Mode 02 Freeze Frame."
+                )
             }
 
-            filteredDtcs.isNotEmpty() -> {
-                items(
-                    items = filteredDtcs,
-                    key = { "${it.status.name}_${it.code}" }
-                ) { dtc ->
-                    DtcCodeCard(dtc = dtc)
-                }
+            filteredDtcs.isNotEmpty() -> items(
+                items = filteredDtcs,
+                key = { "${it.status.name}_${it.code}" }
+            ) { dtc -> DtcCodeCard(dtc = dtc) }
+
+            uiState.hasScannedDtcs -> item {
+                EmptyFaultStateCard(
+                    title = if (uiState.dtcs.isEmpty()) "No Trouble Codes Found" else "No ${activeFilter.label} Codes",
+                    description = if (uiState.dtcs.isEmpty()) {
+                        "Modes 03, 07, and 0A returned zero active fault codes."
+                    } else {
+                        "Switch filter chips above to inspect codes with other statuses."
+                    },
+                    isHealthy = uiState.dtcs.isEmpty(),
+                    actionLabel = if (uiState.isMockTransport && !uiState.mockHasFaults) "Restore Demo Faults" else null,
+                    onActionClick = onResetMockFaultsClick
+                )
             }
 
-            uiState.hasScannedDtcs -> {
-                item {
-                    EmptyFaultStateCard(
-                        title = if (uiState.dtcs.isEmpty()) "No Trouble Codes Found" else "No ${activeFilter.label} Codes",
-                        description = if (uiState.dtcs.isEmpty()) {
-                            "Modes 03, 07, and 0A returned zero active fault codes."
-                        } else {
-                            "Switch filter chips above to inspect codes with other statuses."
-                        },
-                        isHealthy = uiState.dtcs.isEmpty(),
-                        actionLabel = if (uiState.isMockTransport && !uiState.mockHasFaults) {
-                            "Restore Demo Faults"
-                        } else {
-                            null
-                        },
-                        onActionClick = onResetMockFaultsClick
-                    )
-                }
-            }
-
-            else -> {
-                item {
-                    EmptyFaultStateCard(
-                        title = "Ready to Scan",
-                        description = "Tap Scan Codes to query Modes 03 (Stored), 07 (Pending), and 0A (Permanent)."
-                    )
-                }
+            else -> item {
+                EmptyFaultStateCard(
+                    title = "Ready to Scan",
+                    description = "Tap Scan Codes to query Modes 03 (Stored), 07 (Pending), and 0A (Permanent)."
+                )
             }
         }
 
-        // Always allow restoring Mock faults cleanly if cleared
         if (uiState.isConnected && uiState.isMockTransport && !uiState.mockHasFaults && uiState.dtcs.isNotEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextButton(onClick = onResetMockFaultsClick) {
+                        Text("Restore Demo Faults", style = MaterialTheme.typography.labelLarge, color = AccentCyan)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessMonitorsCard(status: ReadinessStatus) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CockpitSurface),
+        border = BorderStroke(
+            1.dp,
+            if (status.milOn) AccentCrimson.copy(alpha = 0.5f) else AccentEmerald.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Readiness Monitors (0101)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(status.ignitionType.label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (status.milOn) AccentCrimsonDim else AccentEmeraldDim)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (status.milOn) "MIL ON (${status.dtcCount})" else "MIL OFF",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (status.milOn) AccentCrimson else AccentEmerald
+                    )
+                }
+            }
+
+            HorizontalDivider(color = CockpitOutline)
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                status.monitors.forEach { mon ->
+                    val (label, color) = when {
+                        !mon.supported -> "N/A" to TextMuted
+                        mon.complete -> "READY" to AccentEmerald
+                        else -> "NOT READY" to AccentAmber
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(mon.name, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                         Text(
-                            text = "Restore Demo Faults",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AccentCyan
+                            text = label,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = color
                         )
                     }
                 }
@@ -417,30 +486,26 @@ private fun FaultSummaryCard(uiState: ScannerUiState) {
             TextMuted,
             CockpitSurfaceHigh,
             "Diagnostics Offline",
-            "Connect adapter for Modes 02 / 03 / 04 / 07 / 0A"
+            "Connect adapter for Modes 0101 / 02 / 03 / 04 / 07 / 0A"
         )
-
         storedCount > 0 -> Quad(
             AccentCrimson,
             AccentCrimsonDim,
             "$total Fault${if (total == 1) "" else "s"} Detected",
             "$storedCount Stored • $pendingCount Pending • $permanentCount Permanent"
         )
-
         pendingCount > 0 || permanentCount > 0 -> Quad(
             AccentAmber,
             AccentAmberDim,
             "$total Non-MIL Code${if (total == 1) "" else "s"}",
             "$pendingCount Pending • $permanentCount Permanent"
         )
-
         uiState.hasScannedDtcs -> Quad(
             AccentEmerald,
             AccentEmeraldDim,
             "System Clear",
             "0 stored, pending, or permanent codes"
         )
-
         else -> Quad(
             AccentAmber,
             CockpitSurfaceHigh,
@@ -453,10 +518,7 @@ private fun FaultSummaryCard(uiState: ScannerUiState) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = CockpitSurface),
-        border = BorderStroke(
-            1.dp,
-            if (storedCount > 0) AccentCrimson.copy(alpha = 0.45f) else CockpitOutline
-        )
+        border = BorderStroke(1.dp, if (storedCount > 0) AccentCrimson.copy(alpha = 0.45f) else CockpitOutline)
     ) {
         Row(
             modifier = Modifier
@@ -475,26 +537,16 @@ private fun FaultSummaryCard(uiState: ScannerUiState) {
                 Icon(
                     imageVector = if (total == 0 && uiState.hasScannedDtcs && uiState.isConnected) {
                         AutomotiveIcons.CheckCircle
-                    } else {
-                        AutomotiveIcons.Warning
-                    },
+                    } else AutomotiveIcons.Warning,
                     contentDescription = null,
                     tint = accentColor,
                     modifier = Modifier.size(24.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary
-                )
+                Text(text = headline, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
-                )
+                Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
         }
     }
@@ -543,7 +595,6 @@ private fun DtcCodeCard(dtc: DtcCode) {
                             color = statusFg
                         )
                     }
-
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -558,19 +609,13 @@ private fun DtcCodeCard(dtc: DtcCode) {
                         )
                     }
                 }
-
                 Text(
                     text = dtc.category.label.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextMuted
                 )
             }
-
-            Text(
-                text = dtc.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary
-            )
+            Text(text = dtc.description, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
         }
     }
 }
@@ -582,12 +627,10 @@ private fun FreezeFrameCard(
 ) {
     val isImperial = unitSystem == UnitSystem.IMPERIAL
     val speedText = snapshot.speedKmh?.let { kmh ->
-        val v = if (isImperial) UnitConverter.kmhToMph(kmh) else kmh
-        "$v ${unitSystem.speedUnit}"
+        "${if (isImperial) UnitConverter.kmhToMph(kmh) else kmh} ${unitSystem.speedUnit}"
     } ?: "—"
     val coolantText = snapshot.coolantTempC?.let { c ->
-        val v = if (isImperial) UnitConverter.celsiusToFahrenheit(c) else c
-        "$v ${unitSystem.tempUnit}"
+        "${if (isImperial) UnitConverter.celsiusToFahrenheit(c) else c} ${unitSystem.tempUnit}"
     } ?: "—"
     val rpmText = snapshot.rpm?.roundToInt()?.let { "%,d RPM".format(Locale.US, it) } ?: "—"
     val loadText = snapshot.engineLoadPct?.let { "${PidDecoder.formatPercent(it)}%" } ?: "—"
@@ -621,11 +664,7 @@ private fun FreezeFrameCard(
                         tint = AccentAmber,
                         modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = "Freeze Frame (Mode 02)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AccentAmber
-                    )
+                    Text("Freeze Frame (Mode 02)", style = MaterialTheme.typography.titleMedium, color = AccentAmber)
                 }
                 if (snapshot.triggerDtc != null) {
                     Box(
@@ -644,23 +683,16 @@ private fun FreezeFrameCard(
                     }
                 }
             }
-
             if (snapshot.triggerDtc != null) {
-                Text(
-                    text = snapshot.triggerDtc.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
-                )
+                Text(snapshot.triggerDtc.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
-
             HorizontalDivider(color = CockpitOutline)
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth()) {
                 SnapshotStat("RPM", rpmText, Modifier.weight(1f))
                 SnapshotStat("Speed", speedText, Modifier.weight(1f))
                 SnapshotStat("Coolant", coolantText, Modifier.weight(1f))
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth()) {
                 SnapshotStat("Engine Load", loadText, Modifier.weight(1f))
                 SnapshotStat("STFT B1", stftText, Modifier.weight(1f))
                 SnapshotStat("LTFT B1", ltftText, Modifier.weight(1f))
@@ -670,17 +702,9 @@ private fun FreezeFrameCard(
 }
 
 @Composable
-private fun SnapshotStat(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
+private fun SnapshotStat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(
-            text = label.uppercase(Locale.US),
-            style = MaterialTheme.typography.labelMedium,
-            color = TextMuted
-        )
+        Text(text = label.uppercase(Locale.US), style = MaterialTheme.typography.labelMedium, color = TextMuted)
         Text(
             text = value,
             fontFamily = FontFamily.Monospace,
@@ -718,24 +742,12 @@ private fun EmptyFaultStateCard(
                 tint = if (isHealthy) AccentEmerald else TextMuted,
                 modifier = Modifier.size(34.dp)
             )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
+            Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Text(text = description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             if (actionLabel != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 TextButton(onClick = onActionClick) {
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AccentCyan
-                    )
+                    Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = AccentCyan)
                 }
             }
         }

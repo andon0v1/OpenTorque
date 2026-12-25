@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,7 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andon0v.opentorque.logging.TripFileInfo
+import com.andon0v.opentorque.obd.AlertLevel
 import com.andon0v.opentorque.obd.PidDecoder
+import com.andon0v.opentorque.obd.ThresholdEvaluator
 import com.andon0v.opentorque.ui.components.ArcGaugeCard
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.components.TelemetryChartCard
@@ -77,13 +82,15 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
 fun DashboardScreen(
     uiState: ScannerUiState,
     onConnectClick: () -> Unit,
+    onCancelReconnect: () -> Unit,
+    onSelectPreset: (CockpitPreset) -> Unit,
+    onOpenNightHud: () -> Unit,
     onToggleTripRecording: () -> Unit,
     onRefreshSavedTrips: () -> Unit,
     onDeleteTrip: (TripFileInfo) -> Unit,
@@ -103,27 +110,21 @@ fun DashboardScreen(
     }
 
     val isImperial = uiState.unitSystem == UnitSystem.IMPERIAL
+    val thresholds = uiState.thresholds
 
-    val coolantColor = when {
-        uiState.coolantTempC == null -> AccentCyan
-        uiState.coolantTempC >= 102 -> AccentCrimson
-        uiState.coolantTempC >= 95 -> AccentAmber
-        uiState.coolantTempC >= 70 -> AccentEmerald
-        else -> AccentCyan
-    }
+    val coolantAlert = ThresholdEvaluator.evaluateCoolant(uiState.coolantTempC, thresholds)
+    val voltageAlert = ThresholdEvaluator.evaluateVoltage(uiState.voltageV, thresholds)
+    val loadAlert = ThresholdEvaluator.evaluateEngineLoad(uiState.engineLoadPct, thresholds)
+    val stftAlert = ThresholdEvaluator.evaluateFuelTrim(uiState.stftBank1Pct, thresholds)
+    val ltftAlert = ThresholdEvaluator.evaluateFuelTrim(uiState.ltftBank1Pct, thresholds)
+
+    val coolantColor = alertAccentColor(coolantAlert, AccentEmerald)
     val coolantStatus = when {
         uiState.coolantTempC == null -> "Awaiting data"
-        uiState.coolantTempC >= 102 -> "Overheating"
-        uiState.coolantTempC >= 95 -> "Warm"
+        coolantAlert == AlertLevel.CRITICAL -> "CRITICAL"
+        coolantAlert == AlertLevel.WARNING -> "Warning"
         uiState.coolantTempC >= 70 -> "Normal"
         else -> "Cold engine"
-    }
-
-    val voltageColor = when {
-        uiState.voltageV == null -> AccentCyan
-        uiState.voltageV < 12.0 -> AccentCrimson
-        uiState.voltageV < 12.6 || uiState.voltageV > 14.8 -> AccentAmber
-        else -> AccentEmerald
     }
 
     val rpmDisplay = uiState.rpm?.roundToInt()?.let { "%,d".format(Locale.US, it) } ?: "—"
@@ -160,6 +161,15 @@ fun DashboardScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (uiState.isReconnecting) {
+            ReconnectStatusPill(
+                attempt = uiState.reconnectAttempt,
+                maxAttempts = uiState.reconnectMaxAttempts,
+                delayMs = uiState.reconnectDelayMs,
+                onCancel = onCancelReconnect
+            )
+        }
+
         // Trip CSV Recording Bar
         TripRecordingBar(
             uiState = uiState,
@@ -170,184 +180,255 @@ fun DashboardScreen(
             }
         )
 
+        // Cockpit Presets + Night HUD Toggle Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CockpitPreset.entries.forEach { preset ->
+                val selected = uiState.activePreset == preset
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectPreset(preset) },
+                    label = {
+                        Text(preset.label, style = MaterialTheme.typography.labelMedium)
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CockpitSurfaceHigh,
+                        selectedLabelColor = AccentCyan,
+                        containerColor = CockpitSurface,
+                        labelColor = TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = CockpitOutline,
+                        selectedBorderColor = AccentCyan.copy(alpha = 0.7f)
+                    )
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenNightHud,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.7f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.height(34.dp)
+            ) {
+                Text("Night HUD", style = MaterialTheme.typography.labelMedium, color = AccentAmber)
+            }
+        }
+
         // Hero RPM gauge
-        ArcGaugeCard(
-            title = "Engine Speed",
-            pidLabel = "PID 010C",
-            valueText = rpmDisplay,
-            unit = "RPM",
-            value = uiState.rpm?.toFloat(),
-            minValue = 0f,
-            maxValue = 7000f,
-            accentColor = AccentCyan,
-            warningFraction = 0.78f,
-            warningColor = AccentCrimson,
-            subtitle = rpmPeakText ?: if (uiState.isConnected) "Live • Mode 01 telemetry" else "Not connected",
-            gaugeSize = 224.dp,
-            strokeWidth = 15.dp,
-            valueFontSize = 44.sp,
-            tickCount = 14,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (uiState.isGaugeVisible(GaugeId.RPM)) {
+            ArcGaugeCard(
+                title = "Engine Speed",
+                pidLabel = "PID 010C",
+                valueText = rpmDisplay,
+                unit = "RPM",
+                value = uiState.rpm?.toFloat(),
+                minValue = 0f,
+                maxValue = 7000f,
+                accentColor = AccentCyan,
+                warningFraction = 0.78f,
+                warningColor = AccentCrimson,
+                subtitle = rpmPeakText ?: if (uiState.isConnected) "Live • Mode 01 telemetry" else "Not connected",
+                gaugeSize = 224.dp,
+                strokeWidth = 15.dp,
+                valueFontSize = 44.sp,
+                tickCount = 14,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         // Speed & Coolant Arc Gauges
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ArcGaugeCard(
-                title = "Speed",
-                pidLabel = "010D",
-                valueText = speedValue?.toString() ?: "—",
-                unit = uiState.unitSystem.speedUnit,
-                value = speedValue?.toFloat(),
-                minValue = 0f,
-                maxValue = if (isImperial) 140f else 220f,
-                accentColor = AccentCyan,
-                warningFraction = 0.75f,
-                warningColor = AccentAmber,
-                subtitle = speedPeakText ?: "Vehicle sensor",
-                strokeWidth = 10.dp,
-                valueFontSize = 28.sp,
-                tickCount = 8,
-                modifier = Modifier.weight(1f)
-            )
+        if (uiState.isGaugeVisible(GaugeId.SPEED) || uiState.isGaugeVisible(GaugeId.COOLANT)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (uiState.isGaugeVisible(GaugeId.SPEED)) {
+                    ArcGaugeCard(
+                        title = "Speed",
+                        pidLabel = "010D",
+                        valueText = speedValue?.toString() ?: "—",
+                        unit = uiState.unitSystem.speedUnit,
+                        value = speedValue?.toFloat(),
+                        minValue = 0f,
+                        maxValue = if (isImperial) 140f else 220f,
+                        accentColor = AccentCyan,
+                        warningFraction = 0.75f,
+                        warningColor = AccentAmber,
+                        subtitle = speedPeakText ?: "Vehicle sensor",
+                        strokeWidth = 10.dp,
+                        valueFontSize = 28.sp,
+                        tickCount = 8,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-            ArcGaugeCard(
-                title = "Coolant",
-                pidLabel = "0105",
-                valueText = coolantValue?.toString() ?: "—",
-                unit = uiState.unitSystem.tempUnit,
-                value = coolantValue?.toFloat(),
-                minValue = if (isImperial) 100f else 40f,
-                maxValue = if (isImperial) 265f else 130f,
-                accentColor = coolantColor,
-                warningFraction = 0.69f,
-                warningColor = AccentCrimson,
-                subtitle = coolantPeakText ?: coolantStatus,
-                strokeWidth = 10.dp,
-                valueFontSize = 28.sp,
-                tickCount = 8,
-                modifier = Modifier.weight(1f)
-            )
+                if (uiState.isGaugeVisible(GaugeId.COOLANT)) {
+                    ArcGaugeCard(
+                        title = "Coolant",
+                        pidLabel = "0105",
+                        valueText = coolantValue?.toString() ?: "—",
+                        unit = uiState.unitSystem.tempUnit,
+                        value = coolantValue?.toFloat(),
+                        minValue = if (isImperial) 100f else 40f,
+                        maxValue = if (isImperial) 265f else 130f,
+                        accentColor = coolantColor,
+                        warningFraction = 0.69f,
+                        warningColor = AccentCrimson,
+                        subtitle = coolantPeakText ?: coolantStatus,
+                        strokeWidth = 10.dp,
+                        valueFontSize = 28.sp,
+                        tickCount = 8,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // Real-Time Scrolling Telemetry Chart
-        TelemetryChartCard(
-            history = uiState.chartHistory,
-            unitSystem = uiState.unitSystem,
-            isPaused = uiState.isChartPaused,
-            onTogglePause = onToggleChartPause
-        )
+        if (uiState.isGaugeVisible(GaugeId.CHART)) {
+            TelemetryChartCard(
+                history = uiState.chartHistory,
+                unitSystem = uiState.unitSystem,
+                isPaused = uiState.isChartPaused,
+                onTogglePause = onToggleChartPause,
+                thresholds = thresholds
+            )
+        }
 
         // Voltage & Throttle
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CompactTelemetryCard(
-                title = "Battery",
-                pidLabel = "ATRV",
-                valueText = PidDecoder.formatVoltage(uiState.voltageV),
-                unit = "V",
-                accentColor = voltageColor,
-                progress = uiState.voltageV?.let { ((it - 10.0) / 5.5).toFloat().coerceIn(0f, 1f) },
-                peakText = formatRangeText(uiState.peaks.voltageV) { "%.1fV".format(Locale.US, it) },
-                supported = true,
-                modifier = Modifier.weight(1f)
-            )
-
-            CompactTelemetryCard(
-                title = "Throttle",
-                pidLabel = "0111",
-                valueText = PidDecoder.formatPercent(uiState.throttlePct),
-                unit = "%",
-                accentColor = AccentCyan,
-                progress = uiState.throttlePct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                peakText = formatRangeText(uiState.peaks.throttlePct) { "%.0f%%".format(Locale.US, it) },
-                supported = uiState.isPidSupported(PidDecoder.PID_THROTTLE_POS),
-                modifier = Modifier.weight(1f)
-            )
+        if (uiState.isGaugeVisible(GaugeId.VOLTAGE) || uiState.isGaugeVisible(GaugeId.THROTTLE)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (uiState.isGaugeVisible(GaugeId.VOLTAGE)) {
+                    CompactTelemetryCard(
+                        title = "Battery",
+                        pidLabel = "ATRV",
+                        valueText = PidDecoder.formatVoltage(uiState.voltageV),
+                        unit = "V",
+                        accentColor = alertAccentColor(voltageAlert, AccentEmerald),
+                        alertLevel = voltageAlert,
+                        progress = uiState.voltageV?.let { ((it - 10.0) / 5.5).toFloat().coerceIn(0f, 1f) },
+                        peakText = formatRangeText(uiState.peaks.voltageV) { "%.1fV".format(Locale.US, it) },
+                        supported = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (uiState.isGaugeVisible(GaugeId.THROTTLE)) {
+                    CompactTelemetryCard(
+                        title = "Throttle",
+                        pidLabel = "0111",
+                        valueText = PidDecoder.formatPercent(uiState.throttlePct),
+                        unit = "%",
+                        accentColor = AccentCyan,
+                        alertLevel = AlertLevel.NORMAL,
+                        progress = uiState.throttlePct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = formatRangeText(uiState.peaks.throttlePct) { "%.0f%%".format(Locale.US, it) },
+                        supported = uiState.isPidSupported(PidDecoder.PID_THROTTLE_POS),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // Engine Load & Intake Temp
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val loadAccent = when {
-                uiState.engineLoadPct == null -> AccentCyan
-                uiState.engineLoadPct >= 85.0 -> AccentCrimson
-                uiState.engineLoadPct >= 70.0 -> AccentAmber
-                else -> AccentCyan
+        if (uiState.isGaugeVisible(GaugeId.LOAD) || uiState.isGaugeVisible(GaugeId.INTAKE)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (uiState.isGaugeVisible(GaugeId.LOAD)) {
+                    CompactTelemetryCard(
+                        title = "Engine Load",
+                        pidLabel = "0104",
+                        valueText = PidDecoder.formatPercent(uiState.engineLoadPct),
+                        unit = "%",
+                        accentColor = alertAccentColor(loadAlert, AccentCyan),
+                        alertLevel = loadAlert,
+                        progress = uiState.engineLoadPct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = formatRangeText(uiState.peaks.engineLoadPct) { "%.0f%%".format(Locale.US, it) },
+                        supported = uiState.isPidSupported(PidDecoder.PID_ENGINE_LOAD),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (uiState.isGaugeVisible(GaugeId.INTAKE)) {
+                    CompactTelemetryCard(
+                        title = "Intake Air",
+                        pidLabel = "010F",
+                        valueText = intakeValue?.toString() ?: "—",
+                        unit = uiState.unitSystem.tempUnit,
+                        accentColor = if ((uiState.intakeTempC ?: 0) >= 50) AccentAmber else AccentCyan,
+                        alertLevel = AlertLevel.NORMAL,
+                        progress = uiState.intakeTempC?.let { ((it + 20) / 100.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = intakePeakText,
+                        supported = uiState.isPidSupported(PidDecoder.PID_INTAKE_AIR_TEMP),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-            CompactTelemetryCard(
-                title = "Engine Load",
-                pidLabel = "0104",
-                valueText = PidDecoder.formatPercent(uiState.engineLoadPct),
-                unit = "%",
-                accentColor = loadAccent,
-                progress = uiState.engineLoadPct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                peakText = formatRangeText(uiState.peaks.engineLoadPct) { "%.0f%%".format(Locale.US, it) },
-                supported = uiState.isPidSupported(PidDecoder.PID_ENGINE_LOAD),
-                modifier = Modifier.weight(1f)
-            )
-
-            CompactTelemetryCard(
-                title = "Intake Air",
-                pidLabel = "010F",
-                valueText = intakeValue?.toString() ?: "—",
-                unit = uiState.unitSystem.tempUnit,
-                accentColor = if ((uiState.intakeTempC ?: 0) >= 50) AccentAmber else AccentCyan,
-                progress = uiState.intakeTempC?.let { ((it + 20) / 100.0).toFloat().coerceIn(0f, 1f) },
-                peakText = intakePeakText,
-                supported = uiState.isPidSupported(PidDecoder.PID_INTAKE_AIR_TEMP),
-                modifier = Modifier.weight(1f)
-            )
         }
 
         // STFT & LTFT Bank 1
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CompactTelemetryCard(
-                title = "STFT Bank 1",
-                pidLabel = "0106",
-                valueText = PidDecoder.formatFuelTrim(uiState.stftBank1Pct),
-                unit = "%",
-                accentColor = fuelTrimColor(uiState.stftBank1Pct),
-                progress = uiState.stftBank1Pct?.let { ((it + 25.0) / 50.0).toFloat().coerceIn(0f, 1f) },
-                peakText = formatRangeText(uiState.peaks.stftBank1Pct) { "%+.1f%%".format(Locale.US, it) },
-                supported = uiState.isPidSupported(PidDecoder.PID_STFT_BANK_1),
-                modifier = Modifier.weight(1f)
-            )
-
-            CompactTelemetryCard(
-                title = "LTFT Bank 1",
-                pidLabel = "0107",
-                valueText = PidDecoder.formatFuelTrim(uiState.ltftBank1Pct),
-                unit = "%",
-                accentColor = fuelTrimColor(uiState.ltftBank1Pct),
-                progress = uiState.ltftBank1Pct?.let { ((it + 25.0) / 50.0).toFloat().coerceIn(0f, 1f) },
-                peakText = formatRangeText(uiState.peaks.ltftBank1Pct) { "%+.1f%%".format(Locale.US, it) },
-                supported = uiState.isPidSupported(PidDecoder.PID_LTFT_BANK_1),
-                modifier = Modifier.weight(1f)
-            )
+        if (uiState.isGaugeVisible(GaugeId.STFT) || uiState.isGaugeVisible(GaugeId.LTFT)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (uiState.isGaugeVisible(GaugeId.STFT)) {
+                    CompactTelemetryCard(
+                        title = "STFT Bank 1",
+                        pidLabel = "0106",
+                        valueText = PidDecoder.formatFuelTrim(uiState.stftBank1Pct),
+                        unit = "%",
+                        accentColor = alertAccentColor(stftAlert, AccentEmerald),
+                        alertLevel = stftAlert,
+                        progress = uiState.stftBank1Pct?.let { ((it + 25.0) / 50.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = formatRangeText(uiState.peaks.stftBank1Pct) { "%+.1f%%".format(Locale.US, it) },
+                        supported = uiState.isPidSupported(PidDecoder.PID_STFT_BANK_1),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (uiState.isGaugeVisible(GaugeId.LTFT)) {
+                    CompactTelemetryCard(
+                        title = "LTFT Bank 1",
+                        pidLabel = "0107",
+                        valueText = PidDecoder.formatFuelTrim(uiState.ltftBank1Pct),
+                        unit = "%",
+                        accentColor = alertAccentColor(ltftAlert, AccentEmerald),
+                        alertLevel = ltftAlert,
+                        progress = uiState.ltftBank1Pct?.let { ((it + 25.0) / 50.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = formatRangeText(uiState.peaks.ltftBank1Pct) { "%+.1f%%".format(Locale.US, it) },
+                        supported = uiState.isPidSupported(PidDecoder.PID_LTFT_BANK_1),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
-        // MAF Air Flow Rate (full width)
-        CompactTelemetryCard(
-            title = "MAF Air Flow Rate",
-            pidLabel = "PID 0110",
-            valueText = PidDecoder.formatMaf(uiState.mafGs),
-            unit = "g/s",
-            accentColor = AccentCyan,
-            progress = uiState.mafGs?.let { (it / 80.0).toFloat().coerceIn(0f, 1f) },
-            peakText = formatRangeText(uiState.peaks.mafGs) { "%.2f g/s".format(Locale.US, it) },
-            supported = uiState.isPidSupported(PidDecoder.PID_MAF_RATE),
-            modifier = Modifier.fillMaxWidth()
-        )
+        // MAF Air Flow Rate
+        if (uiState.isGaugeVisible(GaugeId.MAF)) {
+            CompactTelemetryCard(
+                title = "MAF Air Flow Rate",
+                pidLabel = "PID 0110",
+                valueText = PidDecoder.formatMaf(uiState.mafGs),
+                unit = "g/s",
+                accentColor = AccentCyan,
+                alertLevel = AlertLevel.NORMAL,
+                progress = uiState.mafGs?.let { (it / 80.0).toFloat().coerceIn(0f, 1f) },
+                peakText = formatRangeText(uiState.peaks.mafGs) { "%.2f g/s".format(Locale.US, it) },
+                supported = uiState.isPidSupported(PidDecoder.PID_MAF_RATE),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         // Connection / Discovered PIDs Footer Card
         if (!uiState.isConnected) {
@@ -411,11 +492,7 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "ADAPTER",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextMuted
-                        )
+                        Text("ADAPTER", style = MaterialTheme.typography.labelMedium, color = TextMuted)
                         Text(
                             text = uiState.adapterInfo ?: "ELM327 v1.5",
                             style = MaterialTheme.typography.bodyMedium,
@@ -424,11 +501,7 @@ fun DashboardScreen(
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "SUPPORTED PIDS (0100)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextMuted
-                        )
+                        Text("SUPPORTED PIDS (0100)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
                         Text(
                             text = "${uiState.supportedPids.size} active • ${uiState.unitSystem.label}",
                             style = MaterialTheme.typography.bodyMedium,
@@ -557,16 +630,23 @@ private fun CompactTelemetryCard(
     valueText: String,
     unit: String,
     accentColor: Color,
+    alertLevel: AlertLevel,
     progress: Float?,
     peakText: String?,
     supported: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val borderColor = when (alertLevel) {
+        AlertLevel.CRITICAL -> AccentCrimson.copy(alpha = 0.8f)
+        AlertLevel.WARNING -> AccentAmber.copy(alpha = 0.7f)
+        AlertLevel.NORMAL -> CockpitOutline
+    }
+
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = CockpitSurface),
-        border = BorderStroke(1.dp, CockpitOutline)
+        border = BorderStroke(if (alertLevel == AlertLevel.NORMAL) 1.dp else 1.5.dp, borderColor)
     ) {
         Column(
             modifier = Modifier
@@ -582,15 +662,11 @@ private fun CompactTelemetryCard(
                 Text(
                     text = title.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary,
+                    color = if (alertLevel == AlertLevel.NORMAL) TextSecondary else accentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = pidLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
-                )
+                Text(text = pidLabel, style = MaterialTheme.typography.labelMedium, color = TextMuted)
             }
 
             Row(
@@ -647,9 +723,7 @@ private fun TripsSheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dateFormatter = remember {
-        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
-    }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -664,11 +738,7 @@ private fun TripsSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Saved Trip CSV Logs",
-                style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary
-            )
+            Text(text = "Saved Trip CSV Logs", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
 
             if (trips.isEmpty()) {
                 Card(
@@ -731,9 +801,7 @@ private fun TripsSheet(
                                             putExtra(Intent.EXTRA_STREAM, uri)
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
-                                        context.startActivity(
-                                            Intent.createChooser(shareIntent, "Export Trip CSV")
-                                        )
+                                        context.startActivity(Intent.createChooser(shareIntent, "Export Trip CSV"))
                                     }
                                 ) {
                                     Icon(
@@ -761,14 +829,10 @@ private fun TripsSheet(
     }
 }
 
-private fun fuelTrimColor(value: Double?): Color {
-    if (value == null) return AccentCyan
-    val magnitude = abs(value)
-    return when {
-        magnitude >= 15.0 -> AccentCrimson
-        magnitude >= 8.0 -> AccentAmber
-        else -> AccentEmerald
-    }
+private fun alertAccentColor(level: AlertLevel, normalColor: Color): Color = when (level) {
+    AlertLevel.NORMAL -> normalColor
+    AlertLevel.WARNING -> AccentAmber
+    AlertLevel.CRITICAL -> AccentCrimson
 }
 
 private fun formatRangeText(range: MetricRange, format: (Double) -> String): String? {
@@ -779,9 +843,7 @@ private fun formatRangeText(range: MetricRange, format: (Double) -> String): Str
 
 private fun formatDuration(elapsedMs: Long): String {
     val totalSeconds = (elapsedMs / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    return "%02d:%02d".format(Locale.US, minutes, seconds)
+    return "%02d:%02d".format(Locale.US, totalSeconds / 60L, totalSeconds % 60L)
 }
 
 private fun formatFileSize(bytes: Long): String {

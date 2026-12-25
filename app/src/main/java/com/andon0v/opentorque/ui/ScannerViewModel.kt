@@ -2,9 +2,14 @@ package com.andon0v.opentorque.ui
 
 import android.net.Uri
 import androidx.lifecycle.ViewModel
+import com.andon0v.opentorque.logging.SessionBundleExporter
+import com.andon0v.opentorque.logging.SessionBundlePayload
 import com.andon0v.opentorque.logging.TripCsvLogger
 import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.logging.TripSample
+import com.andon0v.opentorque.obd.AlertLevel
+import com.andon0v.opentorque.obd.CustomPidDefinition
+import com.andon0v.opentorque.obd.CustomPidJsonCodec
 import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.ElmLogBuffer
@@ -13,6 +18,10 @@ import com.andon0v.opentorque.obd.ElmLogEntry
 import com.andon0v.opentorque.obd.ElmProtocol
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
 import com.andon0v.opentorque.obd.PidDecoder
+import com.andon0v.opentorque.obd.ReadinessStatus
+import com.andon0v.opentorque.obd.ReconnectBackoff
+import com.andon0v.opentorque.obd.TelemetryThresholds
+import com.andon0v.opentorque.obd.ThresholdEvaluator
 import com.andon0v.opentorque.transport.BleDeviceInfo
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.MockEcuTransport
@@ -84,6 +93,12 @@ data class TelemetryPeaks(
 data class ScannerUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val selectedTarget: AdapterTarget = AdapterTarget.MockEcu,
+    val savedAdapter: SavedAdapterConfig? = null,
+    val autoReconnectEnabled: Boolean = true,
+    val isReconnecting: Boolean = false,
+    val reconnectAttempt: Int = 0,
+    val reconnectMaxAttempts: Int = ReconnectBackoff.DEFAULT_MAX_RETRIES,
+    val reconnectDelayMs: Long = 0L,
     val statusMessage: String = "Mock ECU ready",
     val connectionError: String? = null,
     val adapterInfo: String? = null,
@@ -100,15 +115,28 @@ data class ScannerUiState(
     val ltftBank1Pct: Double? = null,
     val mafGs: Double? = null,
     val peaks: TelemetryPeaks = TelemetryPeaks(),
+    // Threshold warnings & haptics
+    val thresholds: TelemetryThresholds = TelemetryThresholds(),
+    val hapticAlertsEnabled: Boolean = true,
+    val alertPulseToken: Long = 0L,
     // Scrolling chart history
     val chartHistory: TelemetryChartHistory = TelemetryChartHistory(),
     val isChartPaused: Boolean = false,
-    // DTCs & Freeze Frame
+    // Cockpit presets, visibility & HUD
+    val activePreset: CockpitPreset = CockpitPreset.DIAGNOSTICS,
+    val hiddenGauges: Set<GaugeId> = emptySet(),
+    val isNightHudEnabled: Boolean = false,
+    // Custom PIDs
+    val customPids: List<CustomPidDefinition> = emptyList(),
+    // DTCs, Readiness & Freeze Frame
     val dtcs: List<DtcCode> = emptyList(),
     val hasScannedDtcs: Boolean = false,
     val isScanningDtcs: Boolean = false,
     val isClearingDtcs: Boolean = false,
     val dtcFeedbackMessage: String? = null,
+    val readinessStatus: ReadinessStatus? = null,
+    val isLoadingReadiness: Boolean = false,
+    val readinessMessage: String? = null,
     val freezeFrame: FreezeFrameSnapshot? = null,
     val isLoadingFreezeFrame: Boolean = false,
     val freezeFrameMessage: String? = null,
@@ -155,11 +183,11 @@ data class ScannerUiState(
         }
 
     val shouldKeepScreenOn: Boolean
-        get() = keepScreenAwake && isConnected
+        get() = (keepScreenAwake && isConnected) || isNightHudEnabled
 
-    fun isPidSupported(pid: Int): Boolean {
-        return supportedPids.isEmpty() || supportedPids.contains(pid)
-    }
+    fun isPidSupported(pid: Int): Boolean = supportedPids.isEmpty() || supportedPids.contains(pid)
+
+    fun isGaugeVisible(id: GaugeId): Boolean = id !in hiddenGauges
 }
 
 class ScannerViewModel(
@@ -178,19 +206,22 @@ class ScannerViewModel(
         },
     private val appPreferences: AppPreferences? = null,
     private val tripCsvLogger: TripCsvLogger? = null,
+    private val sessionBundleExporter: SessionBundleExporter? = null,
+    private val backoff: ReconnectBackoff = ReconnectBackoff(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val appVersionName: String = "1.0"
 ) : ViewModel() {
 
     private val vmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pollingJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var userInitiatedDisconnect = false
 
     private val logBuffer = ElmLogBuffer(maxEntries = ElmLogBuffer.DEFAULT_MAX_ENTRIES)
     private val logCallback: (ElmLogDirection, String) -> Unit = { direction, message ->
         appendLog(direction, message)
     }
 
-    // Bounded scrolling chart ring buffers
     private val rpmBuffer = TelemetryRingBuffer()
     private val speedBuffer = TelemetryRingBuffer()
     private val coolantBuffer = TelemetryRingBuffer()
@@ -198,19 +229,82 @@ class ScannerViewModel(
     private val voltageBuffer = TelemetryRingBuffer()
     private val loadBuffer = TelemetryRingBuffer()
 
+    // Previous alert states to pulse haptics only on upward transitions.
+    private var lastCoolantAlert = AlertLevel.NORMAL
+    private var lastVoltageAlert = AlertLevel.NORMAL
+    private var lastLoadAlert = AlertLevel.NORMAL
+    private var lastStftAlert = AlertLevel.NORMAL
+    private var lastLtftAlert = AlertLevel.NORMAL
+
     private var activeTransport: ObdTransport = mockTransport
     private var activeProtocol: ElmProtocol = ElmProtocol(activeTransport, onLog = logCallback)
 
-    private val _uiState = MutableStateFlow(
-        ScannerUiState(
-            mockHasFaults = mockTransport.hasStoredFaults,
-            hasAcceptedDisclaimer = appPreferences?.hasAcceptedDisclaimer ?: true,
-            keepScreenAwake = appPreferences?.keepScreenAwake ?: true,
-            unitSystem = appPreferences?.unitSystem ?: UnitSystem.METRIC,
-            savedTrips = tripCsvLogger?.listTrips().orEmpty()
+    private val _uiState: MutableStateFlow<ScannerUiState>
+
+    init {
+        val restoredTarget = restoreTargetFromPrefs(appPreferences?.savedAdapter)
+        val initialCustomPids = appPreferences?.customPidsJson
+            ?.let { CustomPidJsonCodec.import(it).getOrNull() }
+            .orEmpty()
+
+        _uiState = MutableStateFlow(
+            ScannerUiState(
+                selectedTarget = restoredTarget,
+                savedAdapter = appPreferences?.savedAdapter,
+                autoReconnectEnabled = appPreferences?.autoReconnect ?: true,
+                reconnectMaxAttempts = backoff.maxRetries,
+                thresholds = appPreferences?.thresholds ?: TelemetryThresholds(),
+                hapticAlertsEnabled = appPreferences?.hapticAlertsEnabled ?: true,
+                activePreset = appPreferences?.activePreset ?: CockpitPreset.DIAGNOSTICS,
+                hiddenGauges = appPreferences?.hiddenGauges ?: emptySet(),
+                customPids = initialCustomPids,
+                mockHasFaults = mockTransport.hasStoredFaults,
+                hasAcceptedDisclaimer = appPreferences?.hasAcceptedDisclaimer ?: true,
+                keepScreenAwake = appPreferences?.keepScreenAwake ?: true,
+                unitSystem = appPreferences?.unitSystem ?: UnitSystem.METRIC,
+                savedTrips = tripCsvLogger?.listTrips().orEmpty()
+            )
         )
-    )
+    }
+
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
+
+    private fun restoreTargetFromPrefs(saved: SavedAdapterConfig?): AdapterTarget {
+        if (saved == null) return AdapterTarget.MockEcu
+        return when (saved.type) {
+            "SPP" -> saved.address?.let {
+                AdapterTarget.BluetoothDevice(BluetoothDeviceInfo(name = saved.name, address = it))
+            } ?: AdapterTarget.MockEcu
+
+            "BLE" -> saved.address?.let {
+                AdapterTarget.BleDevice(BleDeviceInfo(name = saved.name, address = it, rssi = 0))
+            } ?: AdapterTarget.MockEcu
+
+            else -> AdapterTarget.MockEcu
+        }
+    }
+
+    private fun persistTarget(target: AdapterTarget, adapterBanner: String?) {
+        val saved = when (target) {
+            AdapterTarget.MockEcu -> SavedAdapterConfig(type = "MOCK", name = "Mock ECU", address = null)
+            is AdapterTarget.BluetoothDevice -> SavedAdapterConfig(
+                type = "SPP",
+                name = target.info.name,
+                address = target.info.address,
+                profileHint = "SPP"
+            )
+            is AdapterTarget.BleDevice -> SavedAdapterConfig(
+                type = "BLE",
+                name = target.info.name,
+                address = target.info.address,
+                profileHint = adapterBanner
+            )
+        }
+        appPreferences?.savedAdapter = saved
+        _uiState.update { it.copy(savedAdapter = saved) }
+    }
+
+    // --- Preferences, Presets, Thresholds & HUD ---
 
     fun acceptDisclaimer() {
         appPreferences?.hasAcceptedDisclaimer = true
@@ -222,14 +316,96 @@ class ScannerViewModel(
         _uiState.update { it.copy(keepScreenAwake = enabled) }
     }
 
+    fun setAutoReconnect(enabled: Boolean) {
+        appPreferences?.autoReconnect = enabled
+        if (!enabled) cancelReconnect()
+        _uiState.update { it.copy(autoReconnectEnabled = enabled) }
+    }
+
+    fun setHapticAlertsEnabled(enabled: Boolean) {
+        appPreferences?.hapticAlertsEnabled = enabled
+        _uiState.update { it.copy(hapticAlertsEnabled = enabled) }
+    }
+
+    fun updateThresholds(thresholds: TelemetryThresholds) {
+        appPreferences?.thresholds = thresholds
+        _uiState.update { it.copy(thresholds = thresholds) }
+    }
+
     fun setUnitSystem(unitSystem: UnitSystem) {
         appPreferences?.unitSystem = unitSystem
         _uiState.update { it.copy(unitSystem = unitSystem) }
     }
 
+    fun setPreset(preset: CockpitPreset) {
+        appPreferences?.activePreset = preset
+        appPreferences?.hiddenGauges = preset.hiddenGauges
+        _uiState.update {
+            it.copy(
+                activePreset = preset,
+                hiddenGauges = preset.hiddenGauges
+            )
+        }
+    }
+
+    fun toggleGaugeVisibility(gaugeId: GaugeId) {
+        val current = _uiState.value.hiddenGauges
+        val updated = if (gaugeId in current) current - gaugeId else current + gaugeId
+        appPreferences?.hiddenGauges = updated
+        _uiState.update { it.copy(hiddenGauges = updated) }
+    }
+
+    fun setNightHudEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isNightHudEnabled = enabled) }
+    }
+
     fun toggleChartPaused() {
         _uiState.update { it.copy(isChartPaused = !it.isChartPaused) }
     }
+
+    // --- Custom PIDs JSON ---
+
+    fun exportCustomPidsJson(): String {
+        return CustomPidJsonCodec.export(_uiState.value.customPids)
+    }
+
+    fun importCustomPidsJson(json: String): Result<Int> {
+        return CustomPidJsonCodec.import(json).map { defs ->
+            val normalized = CustomPidJsonCodec.export(defs)
+            appPreferences?.customPidsJson = normalized
+            _uiState.update { it.copy(customPids = defs) }
+            defs.size
+        }
+    }
+
+    // --- Session Bundle Export ---
+
+    suspend fun exportSessionBundleUri(): Uri? {
+        val exporter = sessionBundleExporter ?: return null
+        val state = _uiState.value
+        val latestTrip = tripCsvLogger?.listTrips()?.firstOrNull()?.file
+        return withContext(ioDispatcher) {
+            runCatching {
+                exporter.createBundle(
+                    SessionBundlePayload(
+                        appVersion = appVersionName,
+                        targetLabel = state.activeTargetName,
+                        targetAddress = state.activeTargetAddress,
+                        adapterInfo = state.adapterInfo,
+                        supportedPids = state.supportedPids,
+                        unitSystemLabel = state.unitSystem.label,
+                        rawConsoleLog = exportRawLogsText(),
+                        dtcs = state.dtcs,
+                        readiness = state.readinessStatus,
+                        freezeFrame = state.freezeFrame,
+                        latestTripFile = latestTrip
+                    )
+                )
+            }.getOrNull()
+        }
+    }
+
+    // --- Raw Console Logging ---
 
     fun clearRawLogs() {
         val cleared = logBuffer.clear()
@@ -261,6 +437,14 @@ class ScannerViewModel(
         voltageBuffer.clear()
         loadBuffer.clear()
         return TelemetryChartHistory()
+    }
+
+    private fun resetAlertStates() {
+        lastCoolantAlert = AlertLevel.NORMAL
+        lastVoltageAlert = AlertLevel.NORMAL
+        lastLoadAlert = AlertLevel.NORMAL
+        lastStftAlert = AlertLevel.NORMAL
+        lastLtftAlert = AlertLevel.NORMAL
     }
 
     // --- BLE Scan State ---
@@ -364,6 +548,7 @@ class ScannerViewModel(
     fun selectTarget(target: AdapterTarget) {
         if (_uiState.value.selectedTarget == target) return
 
+        cancelReconnect()
         val wasActive = _uiState.value.isConnected || _uiState.value.isBusyConnecting
         if (wasActive) {
             disconnect()
@@ -398,6 +583,8 @@ class ScannerViewModel(
                 dtcs = emptyList(),
                 hasScannedDtcs = false,
                 dtcFeedbackMessage = null,
+                readinessStatus = null,
+                readinessMessage = null,
                 freezeFrame = null,
                 freezeFrameMessage = null,
                 statusMessage = when (target) {
@@ -418,25 +605,35 @@ class ScannerViewModel(
                     bluetoothState = BluetoothListState.LOADED
                 )
 
-                PairedDevicesResult.PermissionDenied -> state.copy(
-                    pairedDevices = emptyList(),
-                    bluetoothState = BluetoothListState.PERMISSION_DENIED
-                )
+                PairedDevicesResult.PermissionDenied -> {
+                    cancelReconnect()
+                    state.copy(
+                        pairedDevices = emptyList(),
+                        bluetoothState = BluetoothListState.PERMISSION_DENIED
+                    )
+                }
 
-                PairedDevicesResult.BluetoothDisabled -> state.copy(
-                    pairedDevices = emptyList(),
-                    bluetoothState = BluetoothListState.BLUETOOTH_DISABLED
-                )
+                PairedDevicesResult.BluetoothDisabled -> {
+                    cancelReconnect()
+                    state.copy(
+                        pairedDevices = emptyList(),
+                        bluetoothState = BluetoothListState.BLUETOOTH_DISABLED
+                    )
+                }
 
-                PairedDevicesResult.BluetoothUnavailable -> state.copy(
-                    pairedDevices = emptyList(),
-                    bluetoothState = BluetoothListState.BLUETOOTH_UNAVAILABLE
-                )
+                PairedDevicesResult.BluetoothUnavailable -> {
+                    cancelReconnect()
+                    state.copy(
+                        pairedDevices = emptyList(),
+                        bluetoothState = BluetoothListState.BLUETOOTH_UNAVAILABLE
+                    )
+                }
             }
         }
     }
 
     fun onBluetoothPermissionDenied() {
+        cancelReconnect()
         appendLog(ElmLogDirection.ERROR, "Bluetooth permissions denied by user")
         _uiState.update {
             it.copy(
@@ -451,17 +648,38 @@ class ScannerViewModel(
         }
     }
 
-    // --- Connection Lifecycle ---
+    // --- Connection Lifecycle & Auto-Reconnect ---
 
     fun toggleConnection() {
         when (_uiState.value.connectionState) {
             ConnectionState.CONNECTED -> disconnect()
-            ConnectionState.CONNECTING -> Unit
+            ConnectionState.CONNECTING -> cancelReconnect()
             ConnectionState.DISCONNECTED, ConnectionState.ERROR -> connect()
         }
     }
 
-    fun connect() {
+    fun cancelReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        _uiState.update {
+            if (it.isReconnecting) {
+                it.copy(
+                    isReconnecting = false,
+                    reconnectAttempt = 0,
+                    reconnectDelayMs = 0L
+                )
+            } else {
+                it
+            }
+        }
+    }
+
+    fun connect(isReconnectAttempt: Boolean = false) {
+        if (!isReconnectAttempt) {
+            cancelReconnect()
+            userInitiatedDisconnect = false
+        }
+
         if (_uiState.value.connectionState == ConnectionState.CONNECTING ||
             _uiState.value.connectionState == ConnectionState.CONNECTED
         ) {
@@ -472,13 +690,11 @@ class ScannerViewModel(
         _uiState.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
-                statusMessage = "Initializing ELM327…",
-                connectionError = null,
-                dtcFeedbackMessage = null,
-                freezeFrame = null,
-                freezeFrameMessage = null,
-                peaks = TelemetryPeaks(),
-                chartHistory = clearChartBuffers()
+                statusMessage = if (isReconnectAttempt) "Reconnecting…" else "Initializing ELM327…",
+                connectionError = if (isReconnectAttempt) it.connectionError else null,
+                dtcFeedbackMessage = if (isReconnectAttempt) it.dtcFeedbackMessage else null,
+                peaks = if (isReconnectAttempt) it.peaks else TelemetryPeaks(),
+                chartHistory = if (isReconnectAttempt) it.chartHistory else clearChartBuffers()
             )
         }
         appendLog(ElmLogDirection.INFO, "Connecting to ${_uiState.value.activeTargetName}…")
@@ -492,6 +708,7 @@ class ScannerViewModel(
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.ERROR,
+                        isReconnecting = false,
                         statusMessage = "Connection failed",
                         connectionError = message
                     )
@@ -517,6 +734,11 @@ class ScannerViewModel(
                     Triple(banner, pids, voltage)
                 }
 
+                persistTarget(target, adapterBanner)
+                resetAlertStates()
+                reconnectJob?.cancel()
+                reconnectJob = null
+
                 appendLog(
                     ElmLogDirection.INFO,
                     "Connected ($adapterBanner) • ${discoveredPids.size} Mode 01 PIDs discovered"
@@ -524,17 +746,20 @@ class ScannerViewModel(
                 val initialHistory = if (initialVoltage != null) {
                     TelemetryChartHistory(voltageV = voltageBuffer.push(initialVoltage.toFloat()))
                 } else {
-                    TelemetryChartHistory()
+                    _uiState.value.chartHistory
                 }
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.CONNECTED,
+                        isReconnecting = false,
+                        reconnectAttempt = 0,
+                        reconnectDelayMs = 0L,
                         statusMessage = it.activeTargetName,
                         connectionError = null,
                         adapterInfo = adapterBanner,
                         supportedPids = discoveredPids,
                         voltageV = initialVoltage,
-                        peaks = TelemetryPeaks(voltageV = MetricRange().record(initialVoltage)),
+                        peaks = it.peaks.copy(voltageV = it.peaks.voltageV.record(initialVoltage)),
                         chartHistory = initialHistory,
                         mockHasFaults = mockTransport.hasStoredFaults
                     )
@@ -568,11 +793,60 @@ class ScannerViewModel(
                         mafGs = null
                     )
                 }
+                if (isReconnectAttempt && shouldAutoReconnect(e)) {
+                    scheduleReconnect(_uiState.value.reconnectAttempt + 1)
+                }
             }
         }
     }
 
+    private fun shouldAutoReconnect(error: Throwable): Boolean {
+        val state = _uiState.value
+        if (userInitiatedDisconnect) return false
+        if (!state.autoReconnectEnabled) return false
+        if (error is SecurityException) return false
+        if (state.selectedTarget !is AdapterTarget.MockEcu) {
+            if (state.bluetoothState == BluetoothListState.BLUETOOTH_DISABLED ||
+                state.bluetoothState == BluetoothListState.PERMISSION_DENIED ||
+                state.bluetoothState == BluetoothListState.BLUETOOTH_UNAVAILABLE
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun scheduleReconnect(attempt: Int) {
+        val delayMs = backoff.nextDelayMs(attempt)
+        if (delayMs == null) {
+            appendLog(ElmLogDirection.INFO, "Auto-reconnect stopped after ${backoff.maxRetries} attempts.")
+            cancelReconnect()
+            return
+        }
+
+        reconnectJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isReconnecting = true,
+                reconnectAttempt = attempt,
+                reconnectDelayMs = delayMs
+            )
+        }
+        appendLog(ElmLogDirection.INFO, "Reconnecting in ${delayMs / 1000}s (attempt $attempt/${backoff.maxRetries})…")
+
+        reconnectJob = vmScope.launch {
+            delay(delayMs.milliseconds)
+            if (!isActive || userInitiatedDisconnect || !_uiState.value.autoReconnectEnabled) {
+                cancelReconnect()
+                return@launch
+            }
+            connect(isReconnectAttempt = true)
+        }
+    }
+
     fun disconnect() {
+        userInitiatedDisconnect = true
+        cancelReconnect()
         pollingJob?.cancel()
         pollingJob = null
 
@@ -581,14 +855,13 @@ class ScannerViewModel(
         val transportToClose = activeTransport
         vmScope.launch {
             try {
-                withContext(ioDispatcher) {
-                    transportToClose.disconnect()
-                }
+                withContext(ioDispatcher) { transportToClose.disconnect() }
                 appendLog(ElmLogDirection.INFO, "Disconnected")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {
             } finally {
+                resetAlertStates()
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.DISCONNECTED,
@@ -608,6 +881,7 @@ class ScannerViewModel(
                         chartHistory = clearChartBuffers(),
                         isScanningDtcs = false,
                         isClearingDtcs = false,
+                        isLoadingReadiness = false,
                         isLoadingFreezeFrame = false
                     )
                 }
@@ -615,16 +889,11 @@ class ScannerViewModel(
         }
     }
 
-    // --- DTC Scanning & Mode 02 Freeze Frame ---
+    // --- DTC Scanning, Readiness & Mode 02 Freeze Frame ---
 
     fun scanDtcs() {
-        if (!_uiState.value.isConnected || _uiState.value.isScanningDtcs || _uiState.value.isClearingDtcs) {
-            return
-        }
-
-        _uiState.update {
-            it.copy(isScanningDtcs = true, dtcFeedbackMessage = null)
-        }
+        if (!_uiState.value.isConnected || _uiState.value.isScanningDtcs || _uiState.value.isClearingDtcs) return
+        _uiState.update { it.copy(isScanningDtcs = true, dtcFeedbackMessage = null) }
 
         val protocol = activeProtocol
         vmScope.launch {
@@ -661,13 +930,8 @@ class ScannerViewModel(
     }
 
     fun clearDtcs() {
-        if (!_uiState.value.isConnected || _uiState.value.isClearingDtcs || _uiState.value.isScanningDtcs) {
-            return
-        }
-
-        _uiState.update {
-            it.copy(isClearingDtcs = true, dtcFeedbackMessage = null)
-        }
+        if (!_uiState.value.isConnected || _uiState.value.isClearingDtcs || _uiState.value.isScanningDtcs) return
+        _uiState.update { it.copy(isClearingDtcs = true, dtcFeedbackMessage = null) }
 
         val protocol = activeProtocol
         vmScope.launch {
@@ -709,12 +973,37 @@ class ScannerViewModel(
         }
     }
 
+    fun loadReadiness() {
+        if (!_uiState.value.isConnected || _uiState.value.isLoadingReadiness) return
+        _uiState.update { it.copy(isLoadingReadiness = true, readinessMessage = null) }
+
+        val protocol = activeProtocol
+        vmScope.launch {
+            try {
+                val status = withContext(ioDispatcher) { protocol.readReadiness() }
+                _uiState.update {
+                    it.copy(
+                        readinessStatus = status,
+                        isLoadingReadiness = false,
+                        readinessMessage = if (status == null) "Mode 0101 returned no readiness data." else null
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingReadiness = false,
+                        readinessMessage = "Readiness failed: ${e.message ?: "Unknown error"}"
+                    )
+                }
+            }
+        }
+    }
+
     fun loadFreezeFrame() {
         if (!_uiState.value.isConnected || _uiState.value.isLoadingFreezeFrame) return
-
-        _uiState.update {
-            it.copy(isLoadingFreezeFrame = true, freezeFrameMessage = null)
-        }
+        _uiState.update { it.copy(isLoadingFreezeFrame = true, freezeFrameMessage = null) }
 
         val protocol = activeProtocol
         vmScope.launch {
@@ -808,6 +1097,24 @@ class ScannerViewModel(
                         val nextLtft = sample.ltftBank1Pct ?: state.ltftBank1Pct
                         val nextMaf = sample.mafGs ?: state.mafGs
 
+                        val cAlert = ThresholdEvaluator.evaluateCoolant(nextCoolant, state.thresholds)
+                        val vAlert = ThresholdEvaluator.evaluateVoltage(nextVoltage, state.thresholds)
+                        val lAlert = ThresholdEvaluator.evaluateEngineLoad(nextLoad, state.thresholds)
+                        val sAlert = ThresholdEvaluator.evaluateFuelTrim(nextStft, state.thresholds)
+                        val ltAlert = ThresholdEvaluator.evaluateFuelTrim(nextLtft, state.thresholds)
+
+                        val escalated = cAlert.ordinal > lastCoolantAlert.ordinal ||
+                            vAlert.ordinal > lastVoltageAlert.ordinal ||
+                            lAlert.ordinal > lastLoadAlert.ordinal ||
+                            sAlert.ordinal > lastStftAlert.ordinal ||
+                            ltAlert.ordinal > lastLtftAlert.ordinal
+
+                        lastCoolantAlert = cAlert
+                        lastVoltageAlert = vAlert
+                        lastLoadAlert = lAlert
+                        lastStftAlert = sAlert
+                        lastLtftAlert = ltAlert
+
                         val nextChartHistory = if (state.isChartPaused) {
                             state.chartHistory
                         } else {
@@ -832,6 +1139,11 @@ class ScannerViewModel(
                             stftBank1Pct = nextStft,
                             ltftBank1Pct = nextLtft,
                             mafGs = nextMaf,
+                            alertPulseToken = if (escalated && state.hapticAlertsEnabled) {
+                                state.alertPulseToken + 1L
+                            } else {
+                                state.alertPulseToken
+                            },
                             chartHistory = nextChartHistory,
                             peaks = state.peaks.copy(
                                 voltageV = state.peaks.voltageV.record(nextVoltage),
@@ -893,6 +1205,9 @@ class ScannerViewModel(
                             connectionError = e.message ?: "Telemetry stream interrupted."
                         )
                     }
+                    if (shouldAutoReconnect(e)) {
+                        scheduleReconnect(1)
+                    }
                     break
                 }
                 delay(POLL_INTERVAL_MS.milliseconds)
@@ -901,6 +1216,8 @@ class ScannerViewModel(
     }
 
     override fun onCleared() {
+        userInitiatedDisconnect = true
+        reconnectJob?.cancel()
         pollingJob?.cancel()
         val logger = tripCsvLogger
         val transportToClose = activeTransport

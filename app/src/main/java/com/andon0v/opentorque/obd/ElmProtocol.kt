@@ -64,6 +64,12 @@ class ElmProtocol(
         return discovered.ifEmpty { PidDecoder.CORE_FALLBACK_PIDS }
     }
 
+    /** Queries Mode `0101` MIL status, DTC count, and emission readiness monitors. */
+    suspend fun readReadiness(): ReadinessStatus? {
+        val response = sendRawCommand(CMD_READINESS)
+        return ReadinessDecoder.decode(response)
+    }
+
     suspend fun readBatteryVoltage(): Double? {
         val response = sendRawCommand(CMD_VOLTAGE)
         return PidDecoder.decodeBatteryVoltage(response)
@@ -186,6 +192,7 @@ class ElmProtocol(
 
         const val CMD_VOLTAGE = "ATRV"
         const val CMD_SUPPORTED_PIDS_01_20 = "0100"
+        const val CMD_READINESS = "0101"
         const val CMD_ENGINE_LOAD = "0104"
         const val CMD_COOLANT_TEMP = "0105"
         const val CMD_STFT_BANK_1 = "0106"

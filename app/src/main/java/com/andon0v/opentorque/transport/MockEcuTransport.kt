@@ -135,6 +135,19 @@ class MockEcuTransport(
             // Supported PIDs bitmask 01-20: BE 3F A8 13
             normalized == "0100" -> formatBytes(0x41, 0x00, 0xBE, 0x3F, 0xA8, 0x13)
 
+            // Mode 0101 Readiness Monitors (Spark ignition; MIL ON + DTC count when stored faults exist)
+            normalized == "0101" -> {
+                val count = storedDtcHexPairs.size.coerceIn(0, 0x7F)
+                val byteA = if (count > 0) (0x80 or count) else 0x00
+                // Spark (bit 3=0), Misfire/Fuel/Components supported & complete (0x07)
+                val byteB = 0x07
+                // Catalyst, EVAP, O2 Sensor, O2 Heater, EGR supported (0xE5)
+                val byteC = 0xE5
+                // EVAP incomplete when faults present, all ready when cleared
+                val byteD = if (count > 0) 0x04 else 0x00
+                formatBytes(0x41, 0x01, byteA, byteB, byteC, byteD)
+            }
+
             // Calculated Engine Load (%)
             normalized == "0104" -> {
                 val loadByte = (currentEngineLoadPct() * 255.0 / 100.0).roundToInt().coerceIn(0, 0xFF)
