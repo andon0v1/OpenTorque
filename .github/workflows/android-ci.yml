@@ -125,7 +125,13 @@ jobs:
             ASSETS+=("$RELEASE_APK")
           fi
 
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPO" >/dev/null 2>&1; then
+          gh release upload "$TAG_NAME" "${ASSETS[@]}" \
+            --repo "$GITHUB_REPO" \
+            --clobber
+        else
           gh release create "$TAG_NAME" "${ASSETS[@]}" \
             --repo "$GITHUB_REPO" \
             --title "OpenTorque $TAG_NAME" \
             --generate-notes
+        fi
