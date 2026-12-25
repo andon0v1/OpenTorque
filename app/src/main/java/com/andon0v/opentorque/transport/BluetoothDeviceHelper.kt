@@ -2,10 +2,13 @@ package com.andon0v.opentorque.transport
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 /**
@@ -75,10 +78,34 @@ object BluetoothPermissions {
 }
 
 /**
+ * Helpers for checking adapter availability/state and creating system Bluetooth intents.
+ */
+object BluetoothStateHelper {
+
+    fun isBluetoothSupported(context: Context): Boolean {
+        val manager = context.getSystemService(BluetoothManager::class.java)
+        return manager?.adapter != null
+    }
+
+    fun isBluetoothEnabled(context: Context): Boolean {
+        val manager = context.getSystemService(BluetoothManager::class.java)
+        return manager?.adapter?.isEnabled == true
+    }
+
+    fun createEnableBluetoothIntent(): Intent {
+        return Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+    }
+
+    fun createBluetoothSettingsIntent(): Intent {
+        return Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+}
+
+/**
  * Queries bonded (paired) Classic Bluetooth devices safely.
  *
  * Explicitly checks Android 12+ `BLUETOOTH_CONNECT` runtime permission before accessing
- * [android.bluetooth.BluetoothAdapter.getBondedDevices]. Likely OBD-II adapters (e.g., names
+ * [BluetoothAdapter.getBondedDevices]. Likely OBD-II adapters (e.g., names
  * containing `OBD`, `ELM`, `VGATE`, `CARISTA`, `VLINKER`) are sorted first.
  */
 @SuppressLint("MissingPermission")

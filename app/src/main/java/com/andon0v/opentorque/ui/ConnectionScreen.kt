@@ -61,6 +61,8 @@ fun ConnectionScreen(
     onToggleConnection: () -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
+    onEnableBluetooth: () -> Unit,
+    onPairNewAdapter: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -70,7 +72,6 @@ fun ConnectionScreen(
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Active Connection Summary Card
         item {
             ActiveConnectionCard(
                 uiState = uiState,
@@ -78,14 +79,12 @@ fun ConnectionScreen(
             )
         }
 
-        // Inline Error Card when connection fails or permissions are denied
         if (uiState.connectionError != null) {
             item {
                 ErrorBannerCard(message = uiState.connectionError)
             }
         }
 
-        // Mock ECU Section
         item {
             Text(
                 text = "SIMULATOR",
@@ -179,9 +178,9 @@ fun ConnectionScreen(
                 item {
                     BluetoothNoticeCard(
                         title = "Bluetooth Is Turned Off",
-                        description = "Enable Bluetooth in system settings, ensure your ELM327 adapter is paired, then tap Refresh.",
-                        actionLabel = "Refresh",
-                        onActionClick = onRefreshDevices,
+                        description = "Turn on Bluetooth to view and connect to your paired ELM327 OBD-II adapter.",
+                        actionLabel = "Turn On Bluetooth",
+                        onActionClick = onEnableBluetooth,
                         isWarning = true
                     )
                 }
@@ -192,9 +191,9 @@ fun ConnectionScreen(
                     item {
                         BluetoothNoticeCard(
                             title = "No Paired Devices Found",
-                            description = "Pair your ELM327 adapter in Android Bluetooth settings (common PIN: 1234 or 0000), then tap Refresh.",
-                            actionLabel = "Refresh",
-                            onActionClick = onRefreshDevices
+                            description = "Tap Pair New ELM327 below to open Android Bluetooth settings. The list refreshes automatically when you return.",
+                            actionLabel = "Pair New ELM327",
+                            onActionClick = onPairNewAdapter
                         )
                     }
                 } else {
@@ -216,8 +215,63 @@ fun ConnectionScreen(
             }
         }
 
+        // Pair New ELM327 action card + PIN & Classic vs BLE hint
+        if (uiState.bluetoothState != BluetoothListState.BLUETOOTH_UNAVAILABLE) {
+            item {
+                PairNewAdapterCard(onPairClick = onPairNewAdapter)
+            }
+        }
+
         item {
             Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun PairNewAdapterCard(onPairClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CockpitSurface),
+        border = BorderStroke(1.dp, CockpitOutline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AutomotiveIcons.Bluetooth,
+                    contentDescription = null,
+                    tint = AccentCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Pair a New ELM327 Adapter",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+            }
+            Text(
+                text = "Common PIN: 1234 or 0000. Use Bluetooth Classic (SPP) adapters — BLE-only dongles are not supported. Paired devices refresh automatically when you return.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+            OutlinedButton(
+                onClick = onPairClick,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Pair New ELM327", style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

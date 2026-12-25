@@ -76,6 +76,8 @@ fun OpenTorqueApp(
     onSelectTarget: (AdapterTarget) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
+    onEnableBluetooth: () -> Unit,
+    onPairNewAdapter: () -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
     onLoadFreezeFrame: () -> Unit,
@@ -359,6 +361,8 @@ fun OpenTorqueApp(
                 onToggleConnection = onToggleConnection,
                 onRefreshDevices = onRefreshDevices,
                 onRequestPermissions = onRequestPermissions,
+                onEnableBluetooth = onEnableBluetooth,
+                onPairNewAdapter = onPairNewAdapter,
                 modifier = Modifier.padding(innerPadding)
             )
         }

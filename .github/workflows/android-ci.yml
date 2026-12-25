@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build:
-    name: Test & Build Debug APK
+    name: Test & Build APKs
     runs-on: ubuntu-latest
 
     steps:
@@ -47,6 +47,45 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Check release signing secrets
+        id: signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          K_ALIAS: ${{ secrets.KEY_ALIAS }}
+          K_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ] && [ -n "$K_ALIAS" ] && [ -n "$K_PASS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode keystore and build signed release APK
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.enabled == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Remove decoded keystore
+        if: always() && startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.enabled == 'true'
+        run: rm -f "$RUNNER_TEMP/release-keystore.jks"
+
+      - name: Upload signed release APK artifact
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
     needs: build
@@ -62,15 +101,31 @@ jobs:
           name: app-debug-apk
           path: release-assets
 
-      - name: Rename APK and create GitHub Release
+      - name: Download signed release APK artifact (if built)
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: app-release-apk
+          path: release-assets
+
+      - name: Rename APKs and create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          RELEASE_APK="release-assets/OpenTorque-${TAG_NAME}-debug.apk"
-          mv release-assets/app-debug.apk "$RELEASE_APK"
-          gh release create "$TAG_NAME" "$RELEASE_APK" \
+          ASSETS=()
+          DEBUG_APK="release-assets/OpenTorque-${TAG_NAME}-debug.apk"
+          mv release-assets/app-debug.apk "$DEBUG_APK"
+          ASSETS+=("$DEBUG_APK")
+
+          if [ -f "release-assets/app-release.apk" ]; then
+            RELEASE_APK="release-assets/OpenTorque-${TAG_NAME}-release.apk"
+            mv release-assets/app-release.apk "$RELEASE_APK"
+            ASSETS+=("$RELEASE_APK")
+          fi
+
+          gh release create "$TAG_NAME" "${ASSETS[@]}" \
             --repo "$GITHUB_REPO" \
             --title "OpenTorque $TAG_NAME" \
             --generate-notes
