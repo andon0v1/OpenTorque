@@ -1,4 +1,4 @@
-name: Android CI
+﻿name: Android CI
 
 on:
   push:
@@ -71,7 +71,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          printf '%s' "$KEYSTORE_B64" \vert{} base64 --decode > "$ANDROID_KEYSTORE_PATH"
           ./gradlew assembleRelease --no-daemon
 
       - name: Remove decoded keystore
@@ -126,12 +126,12 @@ jobs:
           fi
 
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPO" >/dev/null 2>&1; then
-          gh release upload "$TAG_NAME" "${ASSETS[@]}" \
-            --repo "$GITHUB_REPO" \
-            --clobber
-        else
-          gh release create "$TAG_NAME" "${ASSETS[@]}" \
-            --repo "$GITHUB_REPO" \
-            --title "OpenTorque $TAG_NAME" \
-            --generate-notes
-        fi
+            gh release upload "$TAG_NAME" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPO" \
+              --clobber
+          else
+            gh release create "$TAG_NAME" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPO" \
+              --title "OpenTorque $TAG_NAME" \
+              --generate-notes
+          fi
