@@ -60,6 +60,7 @@ import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.ui.components.ArcGaugeCard
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
+import com.andon0v.opentorque.ui.components.TelemetryChartCard
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCrimsonDim
@@ -87,6 +88,7 @@ fun DashboardScreen(
     onRefreshSavedTrips: () -> Unit,
     onDeleteTrip: (TripFileInfo) -> Unit,
     onGetTripShareUri: (TripFileInfo) -> Uri?,
+    onToggleChartPause: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showTripsSheet by remember { mutableStateOf(false) }
@@ -229,6 +231,14 @@ fun DashboardScreen(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        // Real-Time Scrolling Telemetry Chart
+        TelemetryChartCard(
+            history = uiState.chartHistory,
+            unitSystem = uiState.unitSystem,
+            isPaused = uiState.isChartPaused,
+            onTogglePause = onToggleChartPause
+        )
 
         // Voltage & Throttle
         Row(

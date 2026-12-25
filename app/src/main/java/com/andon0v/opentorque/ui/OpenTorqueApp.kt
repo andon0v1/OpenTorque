@@ -78,6 +78,8 @@ fun OpenTorqueApp(
     onRequestPermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
     onPairNewAdapter: () -> Unit,
+    onToggleBleScan: () -> Unit,
+    onToggleChartPause: () -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
     onLoadFreezeFrame: () -> Unit,
@@ -343,6 +345,7 @@ fun OpenTorqueApp(
                 onRefreshSavedTrips = onRefreshSavedTrips,
                 onDeleteTrip = onDeleteTrip,
                 onGetTripShareUri = onGetTripShareUri,
+                onToggleChartPause = onToggleChartPause,
                 modifier = Modifier.padding(innerPadding)
             )
 
@@ -363,6 +366,7 @@ fun OpenTorqueApp(
                 onRequestPermissions = onRequestPermissions,
                 onEnableBluetooth = onEnableBluetooth,
                 onPairNewAdapter = onPairNewAdapter,
+                onToggleBleScan = onToggleBleScan,
                 modifier = Modifier.padding(innerPadding)
             )
         }

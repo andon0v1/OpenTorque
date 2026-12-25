@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +64,7 @@ fun ConnectionScreen(
     onRequestPermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
     onPairNewAdapter: () -> Unit,
+    onToggleBleScan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -97,7 +99,7 @@ fun ConnectionScreen(
         item {
             AdapterOptionCard(
                 title = "Mock ECU (Simulator)",
-                subtitle = "Built-in ELM327 v1.5 • Live PIDs & P0300/P0420 faults",
+                subtitle = "Built-in ELM327 v1.5 • Live PIDs, Freeze Frame & DTCs",
                 isSelected = uiState.selectedTarget is AdapterTarget.MockEcu,
                 isConnected = uiState.isConnected && uiState.selectedTarget is AdapterTarget.MockEcu,
                 icon = AutomotiveIcons.Simulator,
@@ -105,7 +107,7 @@ fun ConnectionScreen(
             )
         }
 
-        // Paired Bluetooth Adapters Header + Refresh Button
+        // BLE 4.0 Scanned Adapters Section
         item {
             Row(
                 modifier = Modifier
@@ -115,7 +117,96 @@ fun ConnectionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "PAIRED BLUETOOTH ADAPTERS",
+                    text = "BLE 4.0 ADAPTERS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextMuted
+                )
+
+                TextButton(
+                    onClick = onToggleBleScan,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    if (uiState.isBleScanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = AccentAmber
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Stop Scan",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AccentAmber
+                        )
+                    } else {
+                        Icon(
+                            imageVector = AutomotiveIcons.Scan,
+                            contentDescription = null,
+                            tint = AccentCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Scan BLE",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AccentCyan
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.bleScanError != null) {
+            item {
+                ErrorBannerCard(message = uiState.bleScanError)
+            }
+        }
+
+        if (uiState.bleDevices.isEmpty()) {
+            item {
+                BluetoothNoticeCard(
+                    title = if (uiState.isBleScanning) "Scanning for BLE 4.0 Adapters…" else "No BLE Adapters Scanned",
+                    description = if (uiState.isBleScanning) {
+                        "Listening for nearby ELM327 BLE dongles (FFF0, FFE0/FFE1, 18F0, Nordic UART)…"
+                    } else {
+                        "Tap Scan BLE to discover BLE 4.0 OBD-II adapters such as Vgate iCar Pro BLE or vLinker."
+                    },
+                    actionLabel = if (!uiState.isBleScanning && uiState.bluetoothState == BluetoothListState.LOADED) {
+                        "Scan BLE"
+                    } else {
+                        null
+                    },
+                    onActionClick = onToggleBleScan
+                )
+            }
+        } else {
+            items(items = uiState.bleDevices, key = { "ble_${it.address}" }) { device ->
+                val isSelected =
+                    (uiState.selectedTarget as? AdapterTarget.BleDevice)?.info?.address == device.address
+                AdapterOptionCard(
+                    title = device.name,
+                    subtitle = "${device.address} • ${device.rssi} dBm",
+                    isSubtitleMonospace = true,
+                    isSelected = isSelected,
+                    isConnected = uiState.isConnected && isSelected,
+                    icon = AutomotiveIcons.Bluetooth,
+                    badgeLabel = if (looksLikeObdName(device.name)) "BLE • OBD" else "BLE",
+                    onClick = { onSelectTarget(AdapterTarget.BleDevice(device)) }
+                )
+            }
+        }
+
+        // Paired Bluetooth Classic (SPP) Adapters Section
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "PAIRED BLUETOOTH CLASSIC (SPP)",
                     style = MaterialTheme.typography.labelMedium,
                     color = TextMuted
                 )
@@ -140,13 +231,12 @@ fun ConnectionScreen(
             }
         }
 
-        // Bluetooth Device List States
         when (uiState.bluetoothState) {
             BluetoothListState.NOT_LOADED -> {
                 item {
                     BluetoothNoticeCard(
                         title = "Load Paired Adapters",
-                        description = "Grant Bluetooth permissions to list paired ELM327 OBD-II adapters on this phone.",
+                        description = "Grant Bluetooth permissions to list paired ELM327 Classic adapters or scan BLE 4.0 dongles.",
                         actionLabel = "Grant Permissions & Load",
                         onActionClick = onRequestPermissions
                     )
@@ -157,7 +247,7 @@ fun ConnectionScreen(
                 item {
                     BluetoothNoticeCard(
                         title = "Bluetooth Permission Required",
-                        description = "Android 12+ requires Nearby Devices permission (BLUETOOTH_CONNECT & BLUETOOTH_SCAN) to access paired OBD-II adapters.",
+                        description = "Android 12+ requires Nearby Devices permission (BLUETOOTH_CONNECT & BLUETOOTH_SCAN) to access OBD-II adapters.",
                         actionLabel = "Grant Permissions",
                         onActionClick = onRequestPermissions,
                         isWarning = true
@@ -178,7 +268,7 @@ fun ConnectionScreen(
                 item {
                     BluetoothNoticeCard(
                         title = "Bluetooth Is Turned Off",
-                        description = "Turn on Bluetooth to view and connect to your paired ELM327 OBD-II adapter.",
+                        description = "Turn on Bluetooth to view paired Classic adapters or scan for BLE 4.0 OBD-II dongles.",
                         actionLabel = "Turn On Bluetooth",
                         onActionClick = onEnableBluetooth,
                         isWarning = true
@@ -190,14 +280,14 @@ fun ConnectionScreen(
                 if (uiState.pairedDevices.isEmpty()) {
                     item {
                         BluetoothNoticeCard(
-                            title = "No Paired Devices Found",
+                            title = "No Paired Classic Devices Found",
                             description = "Tap Pair New ELM327 below to open Android Bluetooth settings. The list refreshes automatically when you return.",
                             actionLabel = "Pair New ELM327",
                             onActionClick = onPairNewAdapter
                         )
                     }
                 } else {
-                    items(items = uiState.pairedDevices, key = { it.address }) { device ->
+                    items(items = uiState.pairedDevices, key = { "spp_${it.address}" }) { device ->
                         val isSelected =
                             (uiState.selectedTarget as? AdapterTarget.BluetoothDevice)?.info?.address == device.address
                         AdapterOptionCard(
@@ -207,7 +297,7 @@ fun ConnectionScreen(
                             isSelected = isSelected,
                             isConnected = uiState.isConnected && isSelected,
                             icon = AutomotiveIcons.Bluetooth,
-                            badgeLabel = if (looksLikeObdAdapter(device)) "OBD-II" else null,
+                            badgeLabel = if (looksLikeObdName(device.name)) "SPP • OBD" else "SPP",
                             onClick = { onSelectTarget(AdapterTarget.BluetoothDevice(device)) }
                         )
                     }
@@ -215,7 +305,6 @@ fun ConnectionScreen(
             }
         }
 
-        // Pair New ELM327 action card + PIN & Classic vs BLE hint
         if (uiState.bluetoothState != BluetoothListState.BLUETOOTH_UNAVAILABLE) {
             item {
                 PairNewAdapterCard(onPairClick = onPairNewAdapter)
@@ -253,13 +342,13 @@ private fun PairNewAdapterCard(onPairClick: () -> Unit) {
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Pair a New ELM327 Adapter",
+                    text = "Pair a New Classic ELM327",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary
                 )
             }
             Text(
-                text = "Common PIN: 1234 or 0000. Use Bluetooth Classic (SPP) adapters — BLE-only dongles are not supported. Paired devices refresh automatically when you return.",
+                text = "Common PIN: 1234 or 0000. For BLE 4.0 dongles, use Scan BLE above without pairing in system settings. Paired devices refresh automatically on return.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -315,11 +404,12 @@ private fun ActiveConnectionCard(
                         color = TextPrimary
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val address = uiState.activeTargetAddress
                     Text(
-                        text = when (val target = uiState.selectedTarget) {
-                            AdapterTarget.MockEcu -> uiState.adapterInfo ?: "Simulated ELM327 v1.5"
-                            is AdapterTarget.BluetoothDevice ->
-                                uiState.adapterInfo?.let { "$it • ${target.info.address}" } ?: target.info.address
+                        text = when {
+                            address == null -> uiState.adapterInfo ?: "Simulated ELM327 v1.5"
+                            uiState.adapterInfo != null -> "${uiState.adapterInfo} • $address"
+                            else -> address
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
@@ -559,8 +649,8 @@ private fun BluetoothNoticeCard(
     }
 }
 
-private fun looksLikeObdAdapter(device: BluetoothDeviceInfo): Boolean {
-    val upper = device.name.uppercase()
-    return listOf("OBD", "ELM", "VGATE", "VLINKER", "CARISTA", "VEEPEAK", "BAFX", "SCAN")
+private fun looksLikeObdName(name: String): Boolean {
+    val upper = name.uppercase()
+    return listOf("OBD", "ELM", "VGATE", "VLINKER", "CARISTA", "VEEPEAK", "BAFX", "SCAN", "V-LINK")
         .any { upper.contains(it) }
 }

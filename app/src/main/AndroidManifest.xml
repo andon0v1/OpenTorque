@@ -6,6 +6,9 @@
     <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <!-- Legacy Bluetooth permissions for Android 8.0 (API 26) through Android 11 (API 30) -->
     <uses-permission

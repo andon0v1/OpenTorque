@@ -12,7 +12,11 @@ import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.andon0v.opentorque.logging.TripCsvLogger
+import com.andon0v.opentorque.transport.BleScanStartResult
+import com.andon0v.opentorque.transport.BleScannerHelper
+import com.andon0v.opentorque.transport.BleTransport
 import com.andon0v.opentorque.transport.BluetoothClassicTransport
 import com.andon0v.opentorque.transport.BluetoothPermissions
 import com.andon0v.opentorque.transport.BluetoothStateHelper
@@ -23,11 +27,16 @@ import com.andon0v.opentorque.ui.AppPreferences
 import com.andon0v.opentorque.ui.OpenTorqueApp
 import com.andon0v.opentorque.ui.ScannerViewModel
 import com.andon0v.opentorque.ui.theme.OpenTorqueTheme
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private var pendingConnectAfterPermission = false
     private var pendingEnableBluetoothAfterPermission = false
+    private var pendingBleScanAfterPermission = false
+
+    private lateinit var bleScanner: BleScannerHelper
 
     private val appVersionName: String by lazy {
         runCatching {
@@ -54,6 +63,11 @@ class MainActivity : ComponentActivity() {
                                 deviceAddress = target.info.address,
                                 onLog = onLog
                             )
+                            is AdapterTarget.BleDevice -> BleTransport(
+                                context = appContext,
+                                deviceAddress = target.info.address,
+                                onLog = onLog
+                            )
                         }
                     },
                     appPreferences = prefs,
@@ -71,15 +85,24 @@ class MainActivity : ComponentActivity() {
             BluetoothPermissions.hasAllRequiredPermissions(this)
         val shouldConnect = pendingConnectAfterPermission
         val shouldEnableBt = pendingEnableBluetoothAfterPermission
+        val shouldBleScan = pendingBleScanAfterPermission
         pendingConnectAfterPermission = false
         pendingEnableBluetoothAfterPermission = false
+        pendingBleScanAfterPermission = false
 
         if (allGranted) {
             refreshPairedDevices(requestIfMissing = false)
-            if (shouldEnableBt && !BluetoothStateHelper.isBluetoothEnabled(this)) {
-                launchEnableBluetoothPrompt()
-            } else if (shouldConnect) {
-                viewModel.connect()
+            when {
+                shouldEnableBt && !BluetoothStateHelper.isBluetoothEnabled(this) -> {
+                    launchEnableBluetoothPrompt()
+                }
+                shouldBleScan -> {
+                    startBleScanInternal()
+                }
+                shouldConnect -> {
+                    bleScanner.stopScan()
+                    viewModel.connect()
+                }
             }
         } else {
             viewModel.onBluetoothPermissionDenied()
@@ -103,6 +126,23 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(carbonBarColor)
         )
 
+        bleScanner = BleScannerHelper(applicationContext)
+        lifecycleScope.launch {
+            combine(
+                bleScanner.isScanning,
+                bleScanner.devices,
+                bleScanner.scanError
+            ) { scanning, devices, error ->
+                Triple(scanning, devices, error)
+            }.collect { (scanning, devices, error) ->
+                viewModel.updateBleScanState(
+                    isScanning = scanning,
+                    devices = devices,
+                    error = error
+                )
+            }
+        }
+
         if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
             refreshPairedDevices(requestIfMissing = false)
         }
@@ -117,10 +157,12 @@ class MainActivity : ComponentActivity() {
                     onSelectTarget = viewModel::selectTarget,
                     onRefreshDevices = { refreshPairedDevices(requestIfMissing = true) },
                     onRequestPermissions = {
-                        requestBluetoothPermissions(connectAfter = false, enableBtAfter = false)
+                        requestBluetoothPermissions(connectAfter = false, enableBtAfter = false, bleScanAfter = false)
                     },
                     onEnableBluetooth = ::handleEnableBluetooth,
                     onPairNewAdapter = ::handlePairNewAdapter,
+                    onToggleBleScan = ::handleToggleBleScan,
+                    onToggleChartPause = viewModel::toggleChartPaused,
                     onScanDtcs = viewModel::scanDtcs,
                     onClearDtcs = viewModel::clearDtcs,
                     onLoadFreezeFrame = viewModel::loadFreezeFrame,
@@ -141,22 +183,60 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Auto-refresh paired adapters when returning from Bluetooth settings or enable dialog.
         if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
             refreshPairedDevices(requestIfMissing = false)
         }
     }
 
+    override fun onDestroy() {
+        if (::bleScanner.isInitialized) {
+            bleScanner.stopScan()
+        }
+        super.onDestroy()
+    }
+
     private fun handleToggleConnection() {
         val state = viewModel.uiState.value
         val needsBluetoothPermission = !state.isConnected &&
-            state.selectedTarget is AdapterTarget.BluetoothDevice &&
+            state.selectedTarget !is AdapterTarget.MockEcu &&
             !BluetoothPermissions.hasConnectPermission(this)
 
         if (needsBluetoothPermission) {
-            requestBluetoothPermissions(connectAfter = true, enableBtAfter = false)
+            requestBluetoothPermissions(connectAfter = true, enableBtAfter = false, bleScanAfter = false)
         } else {
+            if (!state.isConnected) {
+                bleScanner.stopScan()
+            }
             viewModel.toggleConnection()
+        }
+    }
+
+    private fun handleToggleBleScan() {
+        if (bleScanner.isScanning.value) {
+            bleScanner.stopScan()
+            return
+        }
+        if (!BluetoothPermissions.hasAllRequiredPermissions(this)) {
+            requestBluetoothPermissions(connectAfter = false, enableBtAfter = false, bleScanAfter = true)
+            return
+        }
+        startBleScanInternal()
+    }
+
+    private fun startBleScanInternal() {
+        when (val result = bleScanner.startScan()) {
+            BleScanStartResult.Started -> Unit
+            BleScanStartResult.PermissionDenied -> viewModel.onBluetoothPermissionDenied()
+            BleScanStartResult.BluetoothUnavailable -> {
+                refreshPairedDevices(requestIfMissing = false)
+            }
+            BleScanStartResult.BluetoothDisabled -> {
+                refreshPairedDevices(requestIfMissing = false)
+                handleEnableBluetooth()
+            }
+            is BleScanStartResult.Failed -> {
+                viewModel.updateBleScanState(isScanning = false, error = result.reason)
+            }
         }
     }
 
@@ -166,7 +246,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!BluetoothPermissions.hasConnectPermission(this)) {
-            requestBluetoothPermissions(connectAfter = false, enableBtAfter = true)
+            requestBluetoothPermissions(connectAfter = false, enableBtAfter = true, bleScanAfter = false)
             return
         }
         if (BluetoothStateHelper.isBluetoothEnabled(this)) {
@@ -194,7 +274,7 @@ class MainActivity : ComponentActivity() {
         if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
             viewModel.updatePairedDevices(getPairedBluetoothDevices(this))
         } else if (requestIfMissing) {
-            requestBluetoothPermissions(connectAfter = false, enableBtAfter = false)
+            requestBluetoothPermissions(connectAfter = false, enableBtAfter = false, bleScanAfter = false)
         } else {
             viewModel.onBluetoothPermissionDenied()
         }
@@ -202,20 +282,27 @@ class MainActivity : ComponentActivity() {
 
     private fun requestBluetoothPermissions(
         connectAfter: Boolean,
-        enableBtAfter: Boolean
+        enableBtAfter: Boolean,
+        bleScanAfter: Boolean
     ) {
         val permissions = BluetoothPermissions.requiredPermissions
         if (permissions.isEmpty() || BluetoothPermissions.hasAllRequiredPermissions(this)) {
             refreshPairedDevices(requestIfMissing = false)
-            if (enableBtAfter && !BluetoothStateHelper.isBluetoothEnabled(this)) {
-                launchEnableBluetoothPrompt()
-            } else if (connectAfter) {
-                viewModel.connect()
+            when {
+                enableBtAfter && !BluetoothStateHelper.isBluetoothEnabled(this) -> {
+                    launchEnableBluetoothPrompt()
+                }
+                bleScanAfter -> startBleScanInternal()
+                connectAfter -> {
+                    bleScanner.stopScan()
+                    viewModel.connect()
+                }
             }
             return
         }
         pendingConnectAfterPermission = connectAfter
         pendingEnableBluetoothAfterPermission = enableBtAfter
+        pendingBleScanAfterPermission = bleScanAfter
         bluetoothPermissionLauncher.launch(permissions)
     }
 }
