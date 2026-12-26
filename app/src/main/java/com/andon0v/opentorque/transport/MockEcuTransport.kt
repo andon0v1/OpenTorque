@@ -134,10 +134,10 @@ class MockEcuTransport(
                 "OK"
             }
 
-            // Supported PIDs bitmask 01-20: BE 3F A8 13 (bit 0 = 1 indicates 0120 supported)
-            normalized == "0100" -> formatBytes(0x41, 0x00, 0xBE, 0x3F, 0xA8, 0x13)
+            // Supported PIDs bitmask 01-20: BE 3F B8 13 (includes 0114, 0115; bit 0 = 1 indicates 0120)
+            normalized == "0100" -> formatBytes(0x41, 0x00, 0xBE, 0x3F, 0xB8, 0x13)
 
-            // Supported PIDs bitmask 21-40: 90 05 A0 10 (includes PID 0x24 Wideband O2 B1S1)
+            // Supported PIDs bitmask 21-40: 90 05 A0 10 (includes PID 0x24 Wideband O2 & PID 0x33 Baro)
             normalized == "0120" -> formatBytes(0x41, 0x20, 0x90, 0x05, 0xA0, 0x10)
 
             // Mode 0101 Readiness Monitors (Spark ignition; MIL ON + DTC count when stored faults exist)
@@ -180,7 +180,7 @@ class MockEcuTransport(
                 formatBytes(0x41, 0x07, a)
             }
 
-            // Intake Manifold Absolute Pressure (kPa): 41 kPa idle -> ~155 kPa Kompressor boost
+            // Intake Manifold Absolute Pressure (kPa): 41 kPa idle -> ~155 kPa under boost
             normalized == "010B" -> {
                 val mapKpa = (41.0 + currentWave() * 114.0).roundToInt().coerceIn(28, 185)
                 formatBytes(0x41, 0x0B, mapKpa)
@@ -212,7 +212,7 @@ class MockEcuTransport(
                 formatBytes(0x41, 0x0F, (intakeC + 40).coerceIn(0, 0xFF))
             }
 
-            // MAF Air Flow Rate (g/s): 3.50 g/s idle -> scales up under Kompressor load
+            // MAF Air Flow Rate (g/s): 3.50 g/s idle -> scales up under load
             normalized == "0110" -> {
                 val mafGs = (3.50 + currentWave() * 38.0 + sin(phase * 3.1) * 0.6).coerceIn(2.5, 130.0)
                 val raw = (mafGs * 100.0).roundToInt().coerceIn(0, 0xFFFF)
@@ -226,6 +226,15 @@ class MockEcuTransport(
                 formatBytes(0x41, 0x11, a)
             }
 
+            // O2 Bank 1 Sensor 1 Narrowband Voltage (oscillating ~0.15–0.85 V + STFT)
+            normalized == "0114" -> {
+                val voltage = (0.48 + sin(phase * 3.3) * 0.32).coerceIn(0.10, 0.90)
+                val stftPct = (sin(phase * 1.9) * 4.0).coerceIn(-12.0, 12.0)
+                val a = (voltage * 200.0).roundToInt().coerceIn(0, 0xFF)
+                val b = (stftPct * 128.0 / 100.0 + 128.0).roundToInt().coerceIn(0, 0xFE)
+                formatBytes(0x41, 0x14, a, b)
+            }
+
             // O2 Bank 1 Sensor 2 Narrowband Voltage (~0.74 V post-cat, B=0xFF unused trim)
             normalized == "0115" -> {
                 val voltage = (0.74 + sin(phase * 1.4) * 0.04).coerceIn(0.10, 0.92)
@@ -233,7 +242,7 @@ class MockEcuTransport(
                 formatBytes(0x41, 0x15, a, 0xFF)
             }
 
-            // O2 Bank 1 Sensor 1 Wideband (1.0033 λ & 4.01 V at idle, richens slightly under boost)
+            // O2 Bank 1 Sensor 1 Wideband (1.0033 λ & 4.01 V at idle, richens slightly under load)
             normalized == "0124" -> {
                 val wave = currentWave()
                 val lambda = (1.0033 - wave * 0.08 + sin(phase * 1.1) * 0.005).coerceIn(0.82, 1.12)
@@ -249,6 +258,9 @@ class MockEcuTransport(
                     cd and 0xFF
                 )
             }
+
+            // Absolute Barometric Pressure (101 kPa sea-level ambient)
+            normalized == "0133" -> formatBytes(0x41, 0x33, 101)
 
             // Mode 03 Stored DTCs
             normalized == "03" -> encodeDtcResponse(0x43, storedDtcHexPairs)

@@ -185,6 +185,11 @@ class ElmProtocol(
         return PidDecoder.decodeThrottlePct(response)
     }
 
+    suspend fun readO2B1S1Narrowband(): O2NarrowbandReading? {
+        val response = sendRawCommand(CMD_O2_B1S1_NARROWBAND, timeoutMs = POLLING_TIMEOUT_MS)
+        return PidDecoder.decodeO2B1S1Narrowband(response)
+    }
+
     suspend fun readO2B1S2(): O2NarrowbandReading? {
         val response = sendRawCommand(CMD_O2_B1S2, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeO2B1S2(response)
@@ -196,6 +201,12 @@ class ElmProtocol(
     suspend fun readWidebandO2B1S1(): WidebandO2Reading? {
         val response = sendRawCommand(CMD_O2_B1S1_WIDEBAND, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeWidebandO2B1S1(response)
+    }
+
+    /** Polls Mode `0133` Absolute Barometric Pressure (kPa). */
+    suspend fun readBarometricPressureKpa(): Int? {
+        val response = sendRawCommand(CMD_BAROMETRIC_PRESSURE, timeoutMs = POLLING_TIMEOUT_MS)
+        return PidDecoder.decodeBarometricPressureKpa(response)
     }
 
     /** Reads Mode `03` Stored DTCs. */
@@ -298,8 +309,10 @@ class ElmProtocol(
         const val CMD_INTAKE_AIR_TEMP = "010F"
         const val CMD_MAF_RATE = "0110"
         const val CMD_THROTTLE_POS = "0111"
+        const val CMD_O2_B1S1_NARROWBAND = "0114"
         const val CMD_O2_B1S2 = "0115"
         const val CMD_O2_B1S1_WIDEBAND = "0124"
+        const val CMD_BAROMETRIC_PRESSURE = "0133"
 
         const val CMD_READ_DTCS = "03"
         const val CMD_READ_PENDING_DTCS = "07"

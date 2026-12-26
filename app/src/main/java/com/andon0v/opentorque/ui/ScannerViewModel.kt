@@ -138,14 +138,17 @@ data class ScannerUiState(
     val ltftBank1Pct: Double? = null,
     val mafGs: Double? = null,
     val mapKpa: Int? = null,
+    val barometricKpa: Int? = null,
     val timingAdvanceDeg: Double? = null,
+    val o2B1S1NarrowbandVoltageV: Double? = null,
+    val o2B1S1NarrowbandStftPct: Double? = null,
     val o2B1S2VoltageV: Double? = null,
     val o2B1S2StftPct: Double? = null,
     val widebandLambda: Double? = null,
     val widebandVoltageV: Double? = null,
-    // Derived / virtual M271 telemetry (zero extra OBD requests)
+    // Derived / virtual telemetry (zero extra OBD requests)
     val derived: DerivedTelemetrySnapshot = DerivedTelemetrySnapshot(),
-    val vehicleProfile: VehicleProfile = VehicleProfile.W203_M271,
+    val vehicleProfile: VehicleProfile = VehicleProfile.DEFAULT,
     val peaks: TelemetryPeaks = TelemetryPeaks(),
     // Threshold warnings & haptics
     val thresholds: TelemetryThresholds = TelemetryThresholds(),
@@ -157,6 +160,8 @@ data class ScannerUiState(
     // Cockpit presets, visibility & HUD
     val activePreset: CockpitPreset = CockpitPreset.DRIVE,
     val hiddenGauges: Set<GaugeId> = CockpitPreset.DRIVE.hiddenGauges,
+    val pinnedGauges: Set<GaugeId> = emptySet(),
+    val hideUnsupportedSensors: Boolean = true,
     val isNightHudEnabled: Boolean = false,
     // Custom PIDs
     val customPids: List<CustomPidDefinition> = emptyList(),
@@ -222,6 +227,19 @@ data class ScannerUiState(
     fun isPidSupported(pid: Int): Boolean = supportedPids.isEmpty() || supportedPids.contains(pid)
 
     fun isGaugeVisible(id: GaugeId): Boolean = id !in hiddenGauges
+
+    fun shouldDisplayGauge(id: GaugeId, requiredPid: Int? = null): Boolean {
+        if (id in hiddenGauges) return false
+        if (requiredPid != null &&
+            hideUnsupportedSensors &&
+            isConnected &&
+            !isPidSupported(requiredPid) &&
+            id !in pinnedGauges
+        ) {
+            return false
+        }
+        return true
+    }
 }
 
 class ScannerViewModel(
@@ -259,7 +277,7 @@ class ScannerViewModel(
     }
 
     private val derivedCalculator = DerivedTelemetryCalculator(
-        appPreferences?.vehicleProfile ?: VehicleProfile.W203_M271
+        appPreferences?.vehicleProfile ?: VehicleProfile.DEFAULT
     )
 
     private val rpmBuffer = TelemetryRingBuffer()
@@ -290,7 +308,7 @@ class ScannerViewModel(
             .orEmpty()
         val initialPreset = appPreferences?.activePreset ?: CockpitPreset.DRIVE
         val initialUnits = appPreferences?.displayUnits ?: DisplayUnits()
-        val initialProfile = appPreferences?.vehicleProfile ?: VehicleProfile.W203_M271
+        val initialProfile = appPreferences?.vehicleProfile ?: VehicleProfile.DEFAULT
 
         _uiState = MutableStateFlow(
             ScannerUiState(
@@ -306,6 +324,8 @@ class ScannerViewModel(
                 hapticAlertsEnabled = appPreferences?.hapticAlertsEnabled ?: true,
                 activePreset = initialPreset,
                 hiddenGauges = appPreferences?.hiddenGauges ?: initialPreset.hiddenGauges,
+                pinnedGauges = appPreferences?.pinnedGauges ?: emptySet(),
+                hideUnsupportedSensors = appPreferences?.hideUnsupportedSensors ?: true,
                 customPids = initialCustomPids,
                 favoriteDeviceAddresses = appPreferences?.favoriteDeviceAddresses ?: emptySet(),
                 mockHasFaults = mockTransport.hasStoredFaults,
@@ -473,6 +493,11 @@ class ScannerViewModel(
         }
     }
 
+    fun setHideUnsupportedSensors(enabled: Boolean) {
+        appPreferences?.hideUnsupportedSensors = enabled
+        _uiState.update { it.copy(hideUnsupportedSensors = enabled) }
+    }
+
     fun setPreset(preset: CockpitPreset) {
         appPreferences?.activePreset = preset
         appPreferences?.hiddenGauges = preset.hiddenGauges
@@ -485,10 +510,18 @@ class ScannerViewModel(
     }
 
     fun toggleGaugeVisibility(gaugeId: GaugeId) {
-        val current = _uiState.value.hiddenGauges
-        val updated = if (gaugeId in current) current - gaugeId else current + gaugeId
-        appPreferences?.hiddenGauges = updated
-        _uiState.update { it.copy(hiddenGauges = updated) }
+        val state = _uiState.value
+        val wasHidden = gaugeId in state.hiddenGauges
+        val updatedHidden = if (wasHidden) state.hiddenGauges - gaugeId else state.hiddenGauges + gaugeId
+        val updatedPinned = if (wasHidden) state.pinnedGauges + gaugeId else state.pinnedGauges - gaugeId
+        appPreferences?.hiddenGauges = updatedHidden
+        appPreferences?.pinnedGauges = updatedPinned
+        _uiState.update {
+            it.copy(
+                hiddenGauges = updatedHidden,
+                pinnedGauges = updatedPinned
+            )
+        }
     }
 
     fun setNightHudEnabled(enabled: Boolean) {
@@ -1076,7 +1109,10 @@ class ScannerViewModel(
         ltftBank1Pct = null,
         mafGs = null,
         mapKpa = null,
+        barometricKpa = null,
         timingAdvanceDeg = null,
+        o2B1S1NarrowbandVoltageV = null,
+        o2B1S1NarrowbandStftPct = null,
         o2B1S2VoltageV = null,
         o2B1S2StftPct = null,
         widebandLambda = null,
@@ -1252,6 +1288,11 @@ class ScannerViewModel(
                 try {
                     val sample = withContext(ioDispatcher) {
                         val voltage = if (cycle % 4 == 0) protocol.readBatteryVoltage() else null
+                        val baroKpa = if (cycle % 8 == 0 && PidDecoder.PID_BAROMETRIC_PRESSURE in discoveredPids) {
+                            protocol.readBarometricPressureKpa()
+                        } else {
+                            null
+                        }
                         val rpm = if (PidDecoder.PID_ENGINE_RPM in discoveredPids) protocol.readRpm() else null
                         val speed = if (PidDecoder.PID_VEHICLE_SPEED in discoveredPids) protocol.readSpeedKmh() else null
                         val coolant = if (PidDecoder.PID_COOLANT_TEMP in discoveredPids) protocol.readCoolantTempC() else null
@@ -1263,6 +1304,11 @@ class ScannerViewModel(
                         val stft = if (PidDecoder.PID_STFT_BANK_1 in discoveredPids) protocol.readStftBank1Pct() else null
                         val ltft = if (PidDecoder.PID_LTFT_BANK_1 in discoveredPids) protocol.readLtftBank1Pct() else null
                         val maf = if (PidDecoder.PID_MAF_RATE in discoveredPids) protocol.readMafGramsPerSec() else null
+                        val o2B1S1Nb = if (PidDecoder.PID_O2_B1S1_NARROWBAND in discoveredPids) {
+                            protocol.readO2B1S1Narrowband()
+                        } else {
+                            null
+                        }
                         val o2B1S2 = if (PidDecoder.PID_O2_B1S2_NARROWBAND in discoveredPids) protocol.readO2B1S2() else null
                         // Poll 0124 ONCE per loop and emit both lambda & voltage from the single response
                         val wideband = if (PidDecoder.PID_O2_B1S1_WIDEBAND in discoveredPids) {
@@ -1278,12 +1324,14 @@ class ScannerViewModel(
                             coolantTempC = coolant,
                             engineLoadPct = load,
                             mapKpa = mapKpa,
+                            barometricKpa = baroKpa,
                             timingAdvanceDeg = timing,
                             throttlePct = throttle,
                             intakeTempC = intake,
                             stftBank1Pct = stft,
                             ltftBank1Pct = ltft,
                             mafGs = maf,
+                            o2B1S1Nb = o2B1S1Nb,
                             o2B1S2 = o2B1S2,
                             wideband = wideband
                         )
@@ -1300,12 +1348,15 @@ class ScannerViewModel(
                         val nextCoolant = sample.coolantTempC ?: state.coolantTempC
                         val nextLoad = sample.engineLoadPct ?: state.engineLoadPct
                         val nextMap = sample.mapKpa ?: state.mapKpa
+                        val nextBaro = sample.barometricKpa ?: state.barometricKpa
                         val nextTiming = sample.timingAdvanceDeg ?: state.timingAdvanceDeg
                         val nextThrottle = sample.throttlePct ?: state.throttlePct
                         val nextIntake = sample.intakeTempC ?: state.intakeTempC
                         val nextStft = sample.stftBank1Pct ?: state.stftBank1Pct
                         val nextLtft = sample.ltftBank1Pct ?: state.ltftBank1Pct
                         val nextMaf = sample.mafGs ?: state.mafGs
+                        val nextO2B1S1NbV = sample.o2B1S1Nb?.voltageV ?: state.o2B1S1NarrowbandVoltageV
+                        val nextO2B1S1NbTrim = sample.o2B1S1Nb?.shortTermTrimPct ?: state.o2B1S1NarrowbandStftPct
                         val nextO2B1S2V = sample.o2B1S2?.voltageV ?: state.o2B1S2VoltageV
                         val nextO2B1S2Trim = sample.o2B1S2?.shortTermTrimPct ?: state.o2B1S2StftPct
                         val nextLambda = sample.wideband?.equivalenceRatioLambda ?: state.widebandLambda
@@ -1316,6 +1367,7 @@ class ScannerViewModel(
                                 rpm = nextRpm,
                                 speedKmh = nextSpeed,
                                 mapKpa = nextMap,
+                                barometricKpa = nextBaro,
                                 intakeTempC = nextIntake,
                                 mafGs = nextMaf,
                                 engineLoadPct = nextLoad,
@@ -1363,12 +1415,15 @@ class ScannerViewModel(
                             coolantTempC = nextCoolant,
                             engineLoadPct = nextLoad,
                             mapKpa = nextMap,
+                            barometricKpa = nextBaro,
                             timingAdvanceDeg = nextTiming,
                             throttlePct = nextThrottle,
                             intakeTempC = nextIntake,
                             stftBank1Pct = nextStft,
                             ltftBank1Pct = nextLtft,
                             mafGs = nextMaf,
+                            o2B1S1NarrowbandVoltageV = nextO2B1S1NbV,
+                            o2B1S1NarrowbandStftPct = nextO2B1S1NbTrim,
                             o2B1S2VoltageV = nextO2B1S2V,
                             o2B1S2StftPct = nextO2B1S2Trim,
                             widebandLambda = nextLambda,
@@ -1424,7 +1479,9 @@ class ScannerViewModel(
                                     ltftB1Pct = current.ltftBank1Pct,
                                     mafGs = current.mafGs,
                                     mapKpa = current.mapKpa,
+                                    baroKpa = current.barometricKpa,
                                     timingAdvanceDeg = current.timingAdvanceDeg,
+                                    o2B1S1NbV = current.o2B1S1NarrowbandVoltageV,
                                     o2B1S2V = current.o2B1S2VoltageV,
                                     o2B1S1Lambda = current.widebandLambda,
                                     o2B1S1V = current.widebandVoltageV,
@@ -1499,12 +1556,14 @@ class ScannerViewModel(
         val coolantTempC: Int?,
         val engineLoadPct: Double?,
         val mapKpa: Int?,
+        val barometricKpa: Int?,
         val timingAdvanceDeg: Double?,
         val throttlePct: Double?,
         val intakeTempC: Int?,
         val stftBank1Pct: Double?,
         val ltftBank1Pct: Double?,
         val mafGs: Double?,
+        val o2B1S1Nb: O2NarrowbandReading?,
         val o2B1S2: O2NarrowbandReading?,
         val wideband: WidebandO2Reading?
     )

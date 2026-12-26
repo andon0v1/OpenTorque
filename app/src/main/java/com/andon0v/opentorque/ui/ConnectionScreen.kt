@@ -404,8 +404,8 @@ fun ConnectionScreen(
 
         item {
             AdapterOptionCard(
-                title = "Mock ECU (W203 M271 Simulator)",
-                subtitle = "Built-in ELM327 • MAP/Boost, Wideband 0124, MAF, ATRV & DTCs",
+                title = "Mock ECU (OBD-II Simulator)",
+                subtitle = "Built-in ELM327 • Live SAE J1979 PIDs, Readiness, Freeze Frame & DTCs",
                 isSelected = uiState.selectedTarget is AdapterTarget.MockEcu,
                 isConnected = uiState.isConnected && uiState.selectedTarget is AdapterTarget.MockEcu,
                 icon = AutomotiveIcons.Simulator,

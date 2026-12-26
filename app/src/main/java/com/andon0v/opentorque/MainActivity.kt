@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
                     onGetTripShareUri = viewModel::getTripShareUri,
                     onAcceptDisclaimer = viewModel::acceptDisclaimer,
                     onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
+                    onHideUnsupportedSensorsChange = viewModel::setHideUnsupportedSensors,
                     onExportCustomPidsJson = viewModel::exportCustomPidsJson,
                     onImportCustomPidsJson = viewModel::importCustomPidsJson,
                     onExportRawLogs = viewModel::exportRawLogsText,

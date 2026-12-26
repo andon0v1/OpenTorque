@@ -2,8 +2,14 @@ package com.andon0v.opentorque.obd
 
 import com.andon0v.opentorque.transport.MockEcuTransport
 import com.andon0v.opentorque.transport.ObdTransport
+import com.andon0v.opentorque.ui.ChartMetric
+import com.andon0v.opentorque.ui.CockpitPreset
+import com.andon0v.opentorque.ui.ConnectionState
+import com.andon0v.opentorque.ui.GaugeId
+import com.andon0v.opentorque.ui.ScannerUiState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,10 +17,10 @@ import org.junit.Test
 
 class Release070TelemetryAndHardeningTest {
 
-    // --- 1. Native W203 M271 Mode 01 Decoding & 0120 Bitmask Chaining ---
+    // --- 1. Universal SAE J1979 Mode 01 Decoding & 0120 Bitmask Chaining ---
 
     @Test
-    fun readSupportedPids_chains0100To0120AndDiscovers0124() = runBlocking {
+    fun readSupportedPids_chains0100To0120AndDiscovers0124And0133() = runBlocking {
         val commands = mutableListOf<Pair<String, Long?>>()
         val transport = object : ObdTransport {
             override var isConnected: Boolean = true
@@ -24,8 +30,8 @@ class Release070TelemetryAndHardeningTest {
             override suspend fun sendCommand(command: String, timeoutMs: Long): String {
                 commands.add(command to timeoutMs)
                 return when (command) {
-                    "0100" -> "41 00 BE 3F A8 13\r\n>" // bit 0 set -> supports 0120
-                    "0120" -> "41 20 90 05 A0 10\r\n>" // bit for 0x24 set
+                    "0100" -> "41 00 BE 3F B8 13\r\n>" // includes 0114, 0115; bit 0 set -> supports 0120
+                    "0120" -> "41 20 90 05 A0 10\r\n>" // includes 0124 & 0133
                     else -> "NO DATA\r\n>"
                 }
             }
@@ -38,9 +44,11 @@ class Release070TelemetryAndHardeningTest {
         assertTrue(commands.all { it.second == ElmProtocol.BUS_INIT_TIMEOUT_MS })
         assertTrue(PidDecoder.PID_INTAKE_MAP in pids)
         assertTrue(PidDecoder.PID_TIMING_ADVANCE in pids)
+        assertTrue(PidDecoder.PID_O2_B1S1_NARROWBAND in pids)
         assertTrue(PidDecoder.PID_O2_B1S2_NARROWBAND in pids)
         assertTrue(PidDecoder.PID_SUPPORTED_21_40 in pids)
         assertTrue(PidDecoder.PID_O2_B1S1_WIDEBAND in pids)
+        assertTrue(PidDecoder.PID_BAROMETRIC_PRESSURE in pids)
     }
 
     @Test
@@ -71,18 +79,30 @@ class Release070TelemetryAndHardeningTest {
     }
 
     @Test
-    fun decodeO2B1S2_timingAdvance_andIntakeMap_matchSaeFormulas() {
-        // 0115: A = 0x94 (148) -> 148/200 = 0.74 V; B = 0xFF -> null trim
-        val o2NoTrim = PidDecoder.decodeO2B1S2("41 15 94 FF\r\n>")
-        assertNotNull(o2NoTrim)
-        assertEquals(0.74, o2NoTrim!!.voltageV, 0.001)
-        assertNull(o2NoTrim.shortTermTrimPct)
+    fun decodeO2B1S1_O2B1S2_barometric_timingAdvance_andIntakeMap_matchSaeFormulas() {
+        // 0114 O2 B1S1 Narrowband: A = 0x5A (90) -> 0.45 V; B = 0x84 (132) -> +3.125% STFT
+        val o2s1 = PidDecoder.decodeO2B1S1Narrowband("41 14 5A 84\r\n>")
+        assertNotNull(o2s1)
+        assertEquals(0.45, o2s1!!.voltageV, 0.001)
+        assertEquals(3.125, o2s1.shortTermTrimPct!!, 0.01)
+        assertEquals(0.45, PidDecoder.decodeO2B1S1NarrowbandVoltage("41145AFF")!!, 0.001)
+        assertNull(PidDecoder.decodeO2B1S1Narrowband("41145AFF")!!.shortTermTrimPct)
+
+        // 0115 O2 B1S2 Narrowband: A = 0x94 (148) -> 148/200 = 0.74 V; B = 0xFF -> null trim
+        val o2s2NoTrim = PidDecoder.decodeO2B1S2("41 15 94 FF\r\n>")
+        assertNotNull(o2s2NoTrim)
+        assertEquals(0.74, o2s2NoTrim!!.voltageV, 0.001)
+        assertNull(o2s2NoTrim.shortTermTrimPct)
         assertEquals(0.74, PidDecoder.decodeO2B1S2Voltage("411594FF")!!, 0.001)
 
-        // 0115 with active trim: B = 0x84 (132) -> (132-128)*100/128 = +3.125%
-        val o2WithTrim = PidDecoder.decodeO2B1S2("41 15 94 84")
-        assertNotNull(o2WithTrim)
-        assertEquals(3.125, o2WithTrim!!.shortTermTrimPct!!, 0.01)
+        val o2s2WithTrim = PidDecoder.decodeO2B1S2("41 15 94 84")
+        assertNotNull(o2s2WithTrim)
+        assertEquals(3.125, o2s2WithTrim!!.shortTermTrimPct!!, 0.01)
+
+        // 0133 Barometric Pressure: A kPa -> 101 kPa = 0x65, 92 kPa = 0x5C
+        assertEquals(101, PidDecoder.decodeBarometricPressureKpa("41 33 65\r\n>"))
+        assertEquals(92, PidDecoder.decodeBarometricPressureKpa("41335C"))
+        assertNull(PidDecoder.decodeBarometricPressureKpa("NO DATA"))
 
         // 010E Timing Advance: (A / 2.0) - 64.0 -> 5.0° when A = 138 (0x8A)
         assertEquals(5.0, PidDecoder.decodeTimingAdvanceDeg("41 0E 8A\r\n>")!!, 0.001)
@@ -95,7 +115,7 @@ class Release070TelemetryAndHardeningTest {
     }
 
     @Test
-    fun mockEcuTransport_supportsAllM271PidsAndAtrv() = runBlocking {
+    fun mockEcuTransport_supportsAllUniversalPidsAndAtrv() = runBlocking {
         val mock = MockEcuTransport(simulatedDelayMs = 0L, connectDelayMs = 0L)
         mock.connect()
         val protocol = ElmProtocol(mock, busInitRetryDelayMs = 0L)
@@ -103,9 +123,11 @@ class Release070TelemetryAndHardeningTest {
 
         val pids = protocol.readSupportedPids()
         assertTrue(PidDecoder.PID_O2_B1S1_WIDEBAND in pids)
+        assertTrue(PidDecoder.PID_O2_B1S1_NARROWBAND in pids)
+        assertTrue(PidDecoder.PID_O2_B1S2_NARROWBAND in pids)
+        assertTrue(PidDecoder.PID_BAROMETRIC_PRESSURE in pids)
         assertTrue(PidDecoder.PID_INTAKE_MAP in pids)
         assertTrue(PidDecoder.PID_TIMING_ADVANCE in pids)
-        assertTrue(PidDecoder.PID_O2_B1S2_NARROWBAND in pids)
 
         val voltage = protocol.readBatteryVoltage()
         assertNotNull(voltage)
@@ -115,9 +137,17 @@ class Release070TelemetryAndHardeningTest {
         assertNotNull(map)
         assertTrue(map!! in 28..185)
 
+        val baro = protocol.readBarometricPressureKpa()
+        assertEquals(101, baro)
+
         val timing = protocol.readTimingAdvanceDeg()
         assertNotNull(timing)
         assertTrue(timing!! in -10.0..45.0)
+
+        val o2s1 = protocol.readO2B1S1Narrowband()
+        assertNotNull(o2s1)
+        assertTrue(o2s1!!.voltageV in 0.1..0.95)
+        assertNotNull(o2s1.shortTermTrimPct)
 
         val o2s2 = protocol.readO2B1S2()
         assertNotNull(o2s2)
@@ -132,21 +162,70 @@ class Release070TelemetryAndHardeningTest {
         mock.disconnect()
     }
 
-    // --- 2. Derived Telemetry Calculator (W203 M271 1.8L) ---
+    // --- 2. Universal VehicleProfile Defaults, Starter Templates & Derived Telemetry ---
 
     @Test
-    fun derivedCalculator_w203M271_idleBoostAfrVeEconomyAndTimers() {
-        val calc = DerivedTelemetryCalculator(VehicleProfile.W203_M271)
-        assertEquals("Mercedes W203 M271 1.8L", calc.currentProfile().name)
-        assertEquals(1.796, calc.currentProfile().displacementLiters, 0.0001)
-        assertEquals(1475.0, calc.currentProfile().vehicleMassKg, 0.01)
+    fun vehicleProfile_defaultIsNeutralUniversalBaseline_andTemplatesMatch() {
+        val def = VehicleProfile.DEFAULT
+        assertEquals("Standard 1.6L Petrol", def.name)
+        assertEquals(1.6, def.displacementLiters, 0.0001)
+        assertEquals(1400.0, def.vehicleMassKg, 0.01)
+        assertEquals(14.7, def.stoichAfr, 0.01)
+        assertEquals(101.325, def.barometricKpa, 0.001)
+        assertEquals(VehicleProfileTemplate.COMPACT_PETROL, VehicleProfileTemplate.match(def))
 
-        // Tick 0: Idle (41 kPa MAP -> -0.603 bar vacuum, 1.0033 lambda -> 14.75 :1 AFR, speed = 0)
+        val forced = VehicleProfileTemplate.FORCED_INDUCTION.profile!!
+        assertEquals(1.8, forced.displacementLiters, 0.01)
+        assertEquals(1475.0, forced.vehicleMassKg, 0.01)
+        assertEquals(14.7, forced.stoichAfr, 0.01)
+
+        val diesel = VehicleProfileTemplate.TURBO_DIESEL.profile!!
+        assertEquals(2.0, diesel.displacementLiters, 0.01)
+        assertEquals(1550.0, diesel.vehicleMassKg, 0.01)
+        assertEquals(14.5, diesel.stoichAfr, 0.01)
+
+        val custom = VehicleProfile(name = "Track Car", displacementLiters = 2.5, vehicleMassKg = 1280.0)
+        assertEquals(VehicleProfileTemplate.CUSTOM, VehicleProfileTemplate.match(custom))
+    }
+
+    @Test
+    fun dashboardPresetsAndGaugeNaming_areUniversal() {
+        assertEquals(listOf("Drive", "Performance", "Fuel"), CockpitPreset.entries.map { it.label })
+        assertEquals("Boost / Vacuum", GaugeId.BOOST.label)
+        assertEquals("Boost / Vacuum", ChartMetric.BOOST.label)
+
+        // Hide Unsupported Sensors hides missing PIDs when connected unless user-pinned
+        val connectedWithoutMap = ScannerUiState(
+            connectionState = ConnectionState.CONNECTED,
+            supportedPids = setOf(PidDecoder.PID_ENGINE_RPM, PidDecoder.PID_VEHICLE_SPEED),
+            hiddenGauges = emptySet(),
+            pinnedGauges = emptySet(),
+            hideUnsupportedSensors = true
+        )
+        assertTrue(connectedWithoutMap.shouldDisplayGauge(GaugeId.RPM, PidDecoder.PID_ENGINE_RPM))
+        assertFalse(connectedWithoutMap.shouldDisplayGauge(GaugeId.BOOST, PidDecoder.PID_INTAKE_MAP))
+        assertFalse(connectedWithoutMap.shouldDisplayGauge(GaugeId.WIDEBAND_LAMBDA, PidDecoder.PID_O2_B1S1_WIDEBAND))
+
+        // Pinned gauge stays visible even when unsupported
+        val pinnedBoost = connectedWithoutMap.copy(pinnedGauges = setOf(GaugeId.BOOST))
+        assertTrue(pinnedBoost.shouldDisplayGauge(GaugeId.BOOST, PidDecoder.PID_INTAKE_MAP))
+
+        // Disabling toggle reveals unsupported cards again
+        val showAll = connectedWithoutMap.copy(hideUnsupportedSensors = false)
+        assertTrue(showAll.shouldDisplayGauge(GaugeId.BOOST, PidDecoder.PID_INTAKE_MAP))
+    }
+
+    @Test
+    fun derivedCalculator_idleBoostAfrVeEconomyTimers_andDynamicBaroFallback() {
+        val calc = DerivedTelemetryCalculator(VehicleProfile.DEFAULT)
+
+        // Fallback to 101.325 kPa when 0133 Barometric Pressure is null (unsupported)
         val idle = calc.compute(
             input = TelemetryTickInput(
                 rpm = 750.0,
                 speedKmh = 0,
                 mapKpa = 41,
+                barometricKpa = null,
                 intakeTempC = 25,
                 mafGs = 3.50,
                 engineLoadPct = 22.0,
@@ -154,36 +233,41 @@ class Release070TelemetryAndHardeningTest {
             ),
             nowMs = 1_000L
         )
+        assertEquals(101.325, idle.effectiveBarometricKpa, 0.001)
         assertEquals(-0.603, idle.boostBar!!, 0.005)
         assertEquals("-0.60", UnitConverter.formatBoost(idle.boostBar, PressureUnit.BAR))
         assertEquals(14.75, idle.measuredAfr!!, 0.02)
         assertEquals("14.75", DerivedTelemetryCalculator.formatAfr(idle.measuredAfr))
-        assertTrue("Expected idle VE in 55..80%, got ${idle.volumetricEfficiencyPct}", idle.volumetricEfficiencyPct!! in 55.0..80.0)
+        assertTrue("Expected idle VE in 60..90%, got ${idle.volumetricEfficiencyPct}", idle.volumetricEfficiencyPct!! in 60.0..90.0)
         assertEquals(0.0, idle.instantFuelEconomyLPer100Km!!, 0.001)
         assertEquals(0.0, idle.wheelPowerKw!!, 0.001)
         assertEquals(0.0, idle.engineTorqueNm!!, 0.001)
 
-        // Tick 1 (+2000ms still stationary) -> stationary timer increments by 2000ms
-        val idle2 = calc.compute(
+        // Dynamic live barometric pressure (0133 = 92 kPa at ~800m altitude) updates Boost / Vacuum reference
+        val altitudeTick = calc.compute(
             input = TelemetryTickInput(
                 rpm = 750.0,
                 speedKmh = 0,
                 mapKpa = 41,
+                barometricKpa = 92,
                 intakeTempC = 25,
                 mafGs = 3.50,
                 widebandLambda = 1.0033
             ),
             nowMs = 3_000L
         )
-        assertEquals(0L, idle2.movingTimeMs)
-        assertEquals(2_000L, idle2.stationaryTimeMs)
+        assertEquals(92.0, altitudeTick.effectiveBarometricKpa, 0.001)
+        assertEquals(-0.51, altitudeTick.boostBar!!, 0.005)
+        assertEquals(0L, altitudeTick.movingTimeMs)
+        assertEquals(2_000L, altitudeTick.stationaryTimeMs)
 
-        // Tick 2 (+3000ms cruising at 100 km/h under mild boost, 24 g/s MAF)
+        // Cruising at 100 km/h under mild boost, 24 g/s MAF
         val cruise = calc.compute(
             input = TelemetryTickInput(
                 rpm = 2600.0,
                 speedKmh = 100,
                 mapKpa = 125,
+                barometricKpa = 101,
                 intakeTempC = 32,
                 mafGs = 24.0,
                 widebandLambda = 1.000
@@ -192,8 +276,7 @@ class Release070TelemetryAndHardeningTest {
         )
         assertEquals(3_000L, cruise.movingTimeMs)
         assertEquals(2_000L, cruise.stationaryTimeMs)
-        assertTrue("Expected positive boost at 125 kPa", cruise.boostBar!! > 0.20)
-        // 24 g/s / 14.7 / 737 * 3600 = 7.975 L/h -> at 100 km/h = 7.98 L/100km
+        assertEquals(0.24, cruise.boostBar!!, 0.005)
         assertEquals(7.98, cruise.instantFuelEconomyLPer100Km!!, 0.15)
         assertTrue("Expected positive session average fuel economy", cruise.averageFuelEconomyLPer100Km!! > 0.0)
         assertTrue("Expected positive wheel power at 100 km/h", cruise.wheelPowerKw!! > 10.0)
@@ -202,7 +285,7 @@ class Release070TelemetryAndHardeningTest {
 
     @Test
     fun derivedCalculator_veAndFuelEconomy_fallbackWhenMafAbsent() {
-        val calc = DerivedTelemetryCalculator(VehicleProfile.W203_M271)
+        val calc = DerivedTelemetryCalculator(VehicleProfile.DEFAULT)
         val snap = calc.compute(
             input = TelemetryTickInput(
                 rpm = 2500.0,
@@ -245,7 +328,7 @@ class Release070TelemetryAndHardeningTest {
                     if (attempts == 1) {
                         throw ElmProtocolException("Timed out waiting for '>' prompt for '0100'")
                     }
-                    return "41 00 BE 3F A8 12\r\n>" // bit 0 = 0 (no 0120)
+                    return "41 00 BE 3F A8 12\r\n>"
                 }
                 return "NO DATA\r\n>"
             }

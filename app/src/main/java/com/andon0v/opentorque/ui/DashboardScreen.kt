@@ -195,7 +195,7 @@ fun DashboardScreen(
             }
         )
 
-        // Cockpit Presets (Drive / Kompressor / Fuel) + Night HUD Toggle Row
+        // Cockpit Presets (Drive / Performance / Fuel) + Night HUD Toggle Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -238,7 +238,7 @@ fun DashboardScreen(
         }
 
         // Hero RPM gauge
-        if (uiState.isGaugeVisible(GaugeId.RPM)) {
+        if (uiState.shouldDisplayGauge(GaugeId.RPM, PidDecoder.PID_ENGINE_RPM)) {
             ArcGaugeCard(
                 title = "Engine Speed",
                 pidLabel = "PID 010C",
@@ -260,12 +260,14 @@ fun DashboardScreen(
         }
 
         // Speed & Coolant Arc Gauges
-        if (uiState.isGaugeVisible(GaugeId.SPEED) || uiState.isGaugeVisible(GaugeId.COOLANT)) {
+        val showSpeed = uiState.shouldDisplayGauge(GaugeId.SPEED, PidDecoder.PID_VEHICLE_SPEED)
+        val showCoolant = uiState.shouldDisplayGauge(GaugeId.COOLANT, PidDecoder.PID_COOLANT_TEMP)
+        if (showSpeed || showCoolant) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.SPEED)) {
+                if (showSpeed) {
                     ArcGaugeCard(
                         title = "Speed",
                         pidLabel = "010D",
@@ -285,7 +287,7 @@ fun DashboardScreen(
                     )
                 }
 
-                if (uiState.isGaugeVisible(GaugeId.COOLANT)) {
+                if (showCoolant) {
                     ArcGaugeCard(
                         title = "Coolant",
                         pidLabel = "0105",
@@ -307,16 +309,21 @@ fun DashboardScreen(
             }
         }
 
-        // Kompressor Boost/Vacuum & Measured AFR
-        if (uiState.isGaugeVisible(GaugeId.BOOST) || uiState.isGaugeVisible(GaugeId.MEASURED_AFR)) {
+        // Boost / Vacuum & Measured AFR
+        val showBoost = uiState.shouldDisplayGauge(GaugeId.BOOST, PidDecoder.PID_INTAKE_MAP)
+        val showAfr = uiState.shouldDisplayGauge(GaugeId.MEASURED_AFR, PidDecoder.PID_O2_B1S1_WIDEBAND)
+        if (showBoost || showAfr) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.BOOST)) {
-                    val mapSubtitle = uiState.mapKpa?.let { "MAP $it kPa" }
+                if (showBoost) {
+                    val mapSubtitle = uiState.mapKpa?.let { map ->
+                        val baroInt = derived.effectiveBarometricKpa.roundToInt()
+                        "MAP $map • Baro $baroInt kPa"
+                    }
                     CompactTelemetryCard(
-                        title = "Kompressor Boost",
+                        title = "Boost / Vacuum",
                         pidLabel = "010B",
                         valueText = boostValueText,
                         unit = units.pressure.symbol,
@@ -328,7 +335,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.MEASURED_AFR)) {
+                if (showAfr) {
                     CompactTelemetryCard(
                         title = "Measured AFR",
                         pidLabel = "0124 • AFR",
@@ -346,12 +353,14 @@ fun DashboardScreen(
         }
 
         // Instant Economy & Session Average Economy
-        if (uiState.isGaugeVisible(GaugeId.INSTANT_ECONOMY) || uiState.isGaugeVisible(GaugeId.AVG_ECONOMY)) {
+        val showInstEcon = uiState.shouldDisplayGauge(GaugeId.INSTANT_ECONOMY)
+        val showAvgEcon = uiState.shouldDisplayGauge(GaugeId.AVG_ECONOMY)
+        if (showInstEcon || showAvgEcon) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.INSTANT_ECONOMY)) {
+                if (showInstEcon) {
                     CompactTelemetryCard(
                         title = "Instant Economy",
                         pidLabel = "CALC",
@@ -363,12 +372,12 @@ fun DashboardScreen(
                         accentColor = AccentEmerald,
                         alertLevel = AlertLevel.NORMAL,
                         progress = derived.instantFuelEconomyLPer100Km?.let { (it / 20.0).toFloat().coerceIn(0f, 1f) },
-                        peakText = if ((uiState.speedKmh ?: 0) == 0) "Stationary" else "Live MAF + AFR",
+                        peakText = if ((uiState.speedKmh ?: 0) == 0) "Stationary" else "Live MAF / MAP + AFR",
                         supported = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.AVG_ECONOMY)) {
+                if (showAvgEcon) {
                     CompactTelemetryCard(
                         title = "Avg Economy",
                         pidLabel = "SESSION",
@@ -389,7 +398,7 @@ fun DashboardScreen(
         }
 
         // Real-Time Scrolling Telemetry Chart
-        if (uiState.isGaugeVisible(GaugeId.CHART)) {
+        if (uiState.shouldDisplayGauge(GaugeId.CHART)) {
             TelemetryChartCard(
                 history = uiState.chartHistory,
                 displayUnits = units,
@@ -400,12 +409,14 @@ fun DashboardScreen(
         }
 
         // Battery Voltage (ATRV) & Throttle
-        if (uiState.isGaugeVisible(GaugeId.VOLTAGE) || uiState.isGaugeVisible(GaugeId.THROTTLE)) {
+        val showVoltage = uiState.shouldDisplayGauge(GaugeId.VOLTAGE)
+        val showThrottle = uiState.shouldDisplayGauge(GaugeId.THROTTLE, PidDecoder.PID_THROTTLE_POS)
+        if (showVoltage || showThrottle) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.VOLTAGE)) {
+                if (showVoltage) {
                     CompactTelemetryCard(
                         title = "Battery",
                         pidLabel = "ATRV",
@@ -419,7 +430,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.THROTTLE)) {
+                if (showThrottle) {
                     CompactTelemetryCard(
                         title = "Throttle",
                         pidLabel = "0111",
@@ -437,12 +448,14 @@ fun DashboardScreen(
         }
 
         // Timing Advance & Intake Air Temp
-        if (uiState.isGaugeVisible(GaugeId.TIMING_ADVANCE) || uiState.isGaugeVisible(GaugeId.INTAKE)) {
+        val showTiming = uiState.shouldDisplayGauge(GaugeId.TIMING_ADVANCE, PidDecoder.PID_TIMING_ADVANCE)
+        val showIntake = uiState.shouldDisplayGauge(GaugeId.INTAKE, PidDecoder.PID_INTAKE_AIR_TEMP)
+        if (showTiming || showIntake) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.TIMING_ADVANCE)) {
+                if (showTiming) {
                     CompactTelemetryCard(
                         title = "Timing Advance",
                         pidLabel = "010E",
@@ -456,7 +469,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.INTAKE)) {
+                if (showIntake) {
                     CompactTelemetryCard(
                         title = "Intake Air",
                         pidLabel = "010F",
@@ -474,12 +487,14 @@ fun DashboardScreen(
         }
 
         // Wideband O2 B1S1 (Lambda & Voltage from single 0124 poll)
-        if (uiState.isGaugeVisible(GaugeId.WIDEBAND_LAMBDA) || uiState.isGaugeVisible(GaugeId.WIDEBAND_VOLTAGE)) {
+        val showWbLambda = uiState.shouldDisplayGauge(GaugeId.WIDEBAND_LAMBDA, PidDecoder.PID_O2_B1S1_WIDEBAND)
+        val showWbVolt = uiState.shouldDisplayGauge(GaugeId.WIDEBAND_VOLTAGE, PidDecoder.PID_O2_B1S1_WIDEBAND)
+        if (showWbLambda || showWbVolt) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.WIDEBAND_LAMBDA)) {
+                if (showWbLambda) {
                     CompactTelemetryCard(
                         title = "Wideband λ",
                         pidLabel = "0124",
@@ -493,7 +508,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.WIDEBAND_VOLTAGE)) {
+                if (showWbVolt) {
                     CompactTelemetryCard(
                         title = "Wideband O2 V",
                         pidLabel = "0124",
@@ -510,13 +525,55 @@ fun DashboardScreen(
             }
         }
 
-        // O2 B1S2 Narrowband & Engine Load
-        if (uiState.isGaugeVisible(GaugeId.O2_B1S2_VOLTAGE) || uiState.isGaugeVisible(GaugeId.LOAD)) {
+        // O2 B1S1 Narrowband (0114) & Barometric Pressure (0133)
+        val showO2S1Nb = uiState.shouldDisplayGauge(GaugeId.O2_B1S1_NARROWBAND, PidDecoder.PID_O2_B1S1_NARROWBAND)
+        val showBaro = uiState.shouldDisplayGauge(GaugeId.BAROMETRIC, PidDecoder.PID_BAROMETRIC_PRESSURE)
+        if (showO2S1Nb || showBaro) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.O2_B1S2_VOLTAGE)) {
+                if (showO2S1Nb) {
+                    val trimNote = uiState.o2B1S1NarrowbandStftPct?.let { "STFT ${PidDecoder.formatFuelTrim(it)}%" }
+                    CompactTelemetryCard(
+                        title = "O2 B1S1 (Pre-Cat)",
+                        pidLabel = "0114",
+                        valueText = PidDecoder.formatPrecisionVoltage(uiState.o2B1S1NarrowbandVoltageV),
+                        unit = "V",
+                        accentColor = AccentEmerald,
+                        alertLevel = AlertLevel.NORMAL,
+                        progress = uiState.o2B1S1NarrowbandVoltageV?.let { (it / 1.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = trimNote ?: "Narrowband sensor",
+                        supported = uiState.isPidSupported(PidDecoder.PID_O2_B1S1_NARROWBAND),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (showBaro) {
+                    CompactTelemetryCard(
+                        title = "Barometric",
+                        pidLabel = "0133",
+                        valueText = uiState.barometricKpa?.toString() ?: "—",
+                        unit = "kPa",
+                        accentColor = AccentCyan,
+                        alertLevel = AlertLevel.NORMAL,
+                        progress = uiState.barometricKpa?.let { ((it - 60) / 55.0).toFloat().coerceIn(0f, 1f) },
+                        peakText = "Ambient boost ref.",
+                        supported = uiState.isPidSupported(PidDecoder.PID_BAROMETRIC_PRESSURE),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // O2 B1S2 Narrowband & Engine Load
+        val showO2S2 = uiState.shouldDisplayGauge(GaugeId.O2_B1S2_VOLTAGE, PidDecoder.PID_O2_B1S2_NARROWBAND)
+        val showLoad = uiState.shouldDisplayGauge(GaugeId.LOAD, PidDecoder.PID_ENGINE_LOAD)
+        if (showO2S2 || showLoad) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (showO2S2) {
                     val trimNote = uiState.o2B1S2StftPct?.let { "Trim ${PidDecoder.formatFuelTrim(it)}%" }
                     CompactTelemetryCard(
                         title = "O2 B1S2 (Post-Cat)",
@@ -531,7 +588,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.LOAD)) {
+                if (showLoad) {
                     CompactTelemetryCard(
                         title = "Engine Load",
                         pidLabel = "0104",
@@ -549,12 +606,14 @@ fun DashboardScreen(
         }
 
         // STFT & LTFT Bank 1
-        if (uiState.isGaugeVisible(GaugeId.STFT) || uiState.isGaugeVisible(GaugeId.LTFT)) {
+        val showStft = uiState.shouldDisplayGauge(GaugeId.STFT, PidDecoder.PID_STFT_BANK_1)
+        val showLtft = uiState.shouldDisplayGauge(GaugeId.LTFT, PidDecoder.PID_LTFT_BANK_1)
+        if (showStft || showLtft) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.STFT)) {
+                if (showStft) {
                     CompactTelemetryCard(
                         title = "STFT Bank 1",
                         pidLabel = "0106",
@@ -568,7 +627,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.LTFT)) {
+                if (showLtft) {
                     CompactTelemetryCard(
                         title = "LTFT Bank 1",
                         pidLabel = "0107",
@@ -586,12 +645,14 @@ fun DashboardScreen(
         }
 
         // MAF & Volumetric Efficiency (%)
-        if (uiState.isGaugeVisible(GaugeId.MAF) || uiState.isGaugeVisible(GaugeId.VE_PCT)) {
+        val showMaf = uiState.shouldDisplayGauge(GaugeId.MAF, PidDecoder.PID_MAF_RATE)
+        val showVe = uiState.shouldDisplayGauge(GaugeId.VE_PCT)
+        if (showMaf || showVe) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (uiState.isGaugeVisible(GaugeId.MAF)) {
+                if (showMaf) {
                     CompactTelemetryCard(
                         title = "MAF Air Flow",
                         pidLabel = "0110",
@@ -605,7 +666,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (uiState.isGaugeVisible(GaugeId.VE_PCT)) {
+                if (showVe) {
                     CompactTelemetryCard(
                         title = "Volumetric Eff.",
                         pidLabel = "CALC • VE",
@@ -623,7 +684,7 @@ fun DashboardScreen(
         }
 
         // Wheel Power (kW) & Engine Torque Est. (Nm)
-        if (uiState.isGaugeVisible(GaugeId.WHEEL_POWER)) {
+        if (uiState.shouldDisplayGauge(GaugeId.WHEEL_POWER)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -661,7 +722,7 @@ fun DashboardScreen(
         }
 
         // Trip Time (Moving vs Stationary)
-        if (uiState.isGaugeVisible(GaugeId.TRIP_TIMERS)) {
+        if (uiState.shouldDisplayGauge(GaugeId.TRIP_TIMERS)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)

@@ -34,7 +34,7 @@ enum class PollingIntervalPreset(val label: String, val intervalMs: Long) {
 enum class GaugeId(val label: String) {
     RPM("Engine RPM"),
     SPEED("Speed"),
-    BOOST("Kompressor Boost"),
+    BOOST("Boost / Vacuum"),
     COOLANT("Coolant Temp"),
     MEASURED_AFR("Measured AFR"),
     INSTANT_ECONOMY("Instant Economy"),
@@ -44,7 +44,9 @@ enum class GaugeId(val label: String) {
     INTAKE("Intake Air Temp"),
     WIDEBAND_LAMBDA("Wideband λ"),
     WIDEBAND_VOLTAGE("Wideband O2 V"),
+    O2_B1S1_NARROWBAND("O2 B1S1 (NB)"),
     O2_B1S2_VOLTAGE("O2 B1S2 V"),
+    BAROMETRIC("Barometric Pressure"),
     THROTTLE("Throttle"),
     LOAD("Engine Load"),
     STFT("STFT Bank 1"),
@@ -70,8 +72,8 @@ enum class CockpitPreset(val label: String, val visibleGauges: Set<GaugeId>) {
             GaugeId.CHART
         )
     ),
-    KOMPRESSOR(
-        label = "Kompressor",
+    PERFORMANCE(
+        label = "Performance",
         visibleGauges = setOf(
             GaugeId.RPM,
             GaugeId.BOOST,
@@ -79,7 +81,9 @@ enum class CockpitPreset(val label: String, val visibleGauges: Set<GaugeId>) {
             GaugeId.INTAKE,
             GaugeId.WIDEBAND_LAMBDA,
             GaugeId.WIDEBAND_VOLTAGE,
+            GaugeId.O2_B1S1_NARROWBAND,
             GaugeId.O2_B1S2_VOLTAGE,
+            GaugeId.BAROMETRIC,
             GaugeId.THROTTLE,
             GaugeId.LOAD,
             GaugeId.STFT,
@@ -154,6 +158,19 @@ class AppPreferences(context: Context) {
     var hapticAlertsEnabled: Boolean
         get() = prefs.getBoolean(KEY_HAPTIC_ALERTS, true)
         set(value) = prefs.edit { putBoolean(KEY_HAPTIC_ALERTS, value) }
+
+    var hideUnsupportedSensors: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_UNSUPPORTED_SENSORS, true)
+        set(value) = prefs.edit { putBoolean(KEY_HIDE_UNSUPPORTED_SENSORS, value) }
+
+    var pinnedGauges: Set<GaugeId>
+        get() {
+            val raw = prefs.getStringSet(KEY_PINNED_GAUGES, emptySet()).orEmpty()
+            return raw.mapNotNull { name -> GaugeId.entries.firstOrNull { it.name == name } }.toSet()
+        }
+        set(value) = prefs.edit {
+            putStringSet(KEY_PINNED_GAUGES, value.map { it.name }.toSet())
+        }
 
     var favoriteDeviceAddresses: Set<String>
         get() = prefs.getStringSet(KEY_FAVORITE_DEVICES, emptySet()).orEmpty().toSet()
@@ -246,7 +263,7 @@ class AppPreferences(context: Context) {
         get() {
             val saved = prefs.getString(KEY_ACTIVE_PRESET, CockpitPreset.DRIVE.name)
             return when (saved) {
-                "DIAGNOSTICS" -> CockpitPreset.KOMPRESSOR
+                "DIAGNOSTICS", "KOMPRESSOR" -> CockpitPreset.PERFORMANCE
                 else -> CockpitPreset.entries.firstOrNull { it.name == saved } ?: CockpitPreset.DRIVE
             }
         }
@@ -325,6 +342,8 @@ class AppPreferences(context: Context) {
         private const val KEY_AUTO_RECORD_CSV = "auto_record_csv_on_connect"
         private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"
         private const val KEY_HAPTIC_ALERTS = "haptic_alerts"
+        private const val KEY_HIDE_UNSUPPORTED_SENSORS = "hide_unsupported_sensors"
+        private const val KEY_PINNED_GAUGES = "pinned_gauges"
         private const val KEY_FAVORITE_DEVICES = "favorite_device_addresses"
         private const val KEY_UNIT_SYSTEM = "unit_system"
         private const val KEY_SPEED_UNIT = "display_speed_unit"

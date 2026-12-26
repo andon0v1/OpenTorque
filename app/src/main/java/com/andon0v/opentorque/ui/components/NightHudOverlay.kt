@@ -136,7 +136,7 @@ fun NightHudOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HudPill(
-                    label = "BOOST",
+                    label = "BOOST / VAC",
                     value = "$boostText ${units.pressure.symbol}",
                     color = AccentCyan
                 )

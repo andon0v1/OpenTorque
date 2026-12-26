@@ -80,6 +80,7 @@ import com.andon0v.opentorque.obd.SpeedUnit
 import com.andon0v.opentorque.obd.TelemetryThresholds
 import com.andon0v.opentorque.obd.TempUnit
 import com.andon0v.opentorque.obd.VehicleProfile
+import com.andon0v.opentorque.obd.VehicleProfileTemplate
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentAmberDim
@@ -188,6 +189,7 @@ fun SettingsScreen(
     onUpdateVehicleProfile: (VehicleProfile) -> Unit,
     onUpdateDisplayUnits: (DisplayUnits) -> Unit,
     onKeepScreenAwakeChange: (Boolean) -> Unit,
+    onHideUnsupportedSensorsChange: (Boolean) -> Unit,
     onToggleGaugeVisibility: (GaugeId) -> Unit,
     onPollingIntervalChange: (Long) -> Unit,
     onAutoConnectOnLaunchChange: (Boolean) -> Unit,
@@ -207,9 +209,11 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
     val profile = uiState.vehicleProfile
     val units = uiState.displayUnits
+    val activeTemplate = remember(profile) { VehicleProfileTemplate.match(profile) }
 
+    var profileNameText by remember(profile.name) { mutableStateOf(profile.name) }
     var displacementText by remember(profile.displacementLiters) {
-        mutableStateOf("%.3f".format(Locale.US, profile.displacementLiters))
+        mutableStateOf("%.2f".format(Locale.US, profile.displacementLiters))
     }
     var massText by remember(profile.vehicleMassKg) {
         mutableStateOf("%.0f".format(Locale.US, profile.vehicleMassKg))
@@ -255,12 +259,58 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1) Vehicle Profile (W203 M271 defaults, Displacement L, Mass kg, Fuel Type)
+        // 1) Vehicle Profile (Universal starter templates, Displacement L, Mass kg, Fuel Type)
         SettingsSectionCard(
             badge = "1 • VEHICLE PROFILE",
             title = profile.name,
-            subtitle = "Calibration used for Kompressor Boost, Volumetric Efficiency, Fuel Economy & Power/Torque"
+            subtitle = "Calibration used for Boost / Vacuum, Volumetric Efficiency, Fuel Economy & Power/Torque"
         ) {
+            Text(
+                text = "QUICK-FILL TEMPLATES",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextMuted
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VehicleProfileTemplate.entries.forEach { template ->
+                    val selected = activeTemplate == template
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val presetProfile = template.profile
+                            if (presetProfile != null) {
+                                onUpdateVehicleProfile(presetProfile)
+                            } else {
+                                onUpdateVehicleProfile(profile.copy(name = "Custom Vehicle"))
+                            }
+                        },
+                        label = { Text(template.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = settingsChipColors(),
+                        border = settingsChipBorder(selected)
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = profileNameText,
+                onValueChange = { raw ->
+                    profileNameText = raw
+                    if (raw.isNotBlank()) {
+                        onUpdateVehicleProfile(profile.copy(name = raw.trim()))
+                    }
+                },
+                label = { Text("Profile Name") },
+                singleLine = true,
+                colors = settingsTextFieldColors(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -338,17 +388,19 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val baroLabel = uiState.barometricKpa?.let { "Live Baro (0133): $it kPa" }
+                    ?: "Baro fallback: ${"%.1f".format(Locale.US, profile.barometricKpa)} kPa"
                 Text(
-                    text = "Baro baseline: ${"%.1f".format(Locale.US, profile.barometricKpa)} kPa",
+                    text = baroLabel,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
                 TextButton(
-                    onClick = { onUpdateVehicleProfile(VehicleProfile.W203_M271) },
+                    onClick = { onUpdateVehicleProfile(VehicleProfile.DEFAULT) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("Reset W203 M271", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
+                    Text("Reset Defaults", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -372,7 +424,7 @@ fun SettingsScreen(
                 onSelect = { onUpdateDisplayUnits(units.copy(temp = it)) }
             )
             UnitSelectorRow(
-                label = "Boost Pressure",
+                label = "Boost / Vacuum",
                 options = PressureUnit.entries.map { it to it.label },
                 selected = units.pressure,
                 onSelect = { onUpdateDisplayUnits(units.copy(pressure = it)) }
@@ -391,6 +443,15 @@ fun SettingsScreen(
                 subtitle = "Prevents sleep while connected or in Night HUD",
                 checked = uiState.keepScreenAwake,
                 onCheckedChange = onKeepScreenAwakeChange
+            )
+
+            HorizontalDivider(color = CockpitOutline)
+
+            InlineToggleRow(
+                title = "Hide Unsupported Sensors",
+                subtitle = "Hides gauges not supported by the connected ECU unless pinned below",
+                checked = uiState.hideUnsupportedSensors,
+                onCheckedChange = onHideUnsupportedSensorsChange
             )
 
             HorizontalDivider(color = CockpitOutline)
@@ -604,7 +665,7 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "Mercedes W203 M271 1.8L Kompressor + Universal SAE J1979 OBD-II",
+                    text = "Universal SAE J1979 OBD-II Diagnostics & Telemetry",
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )

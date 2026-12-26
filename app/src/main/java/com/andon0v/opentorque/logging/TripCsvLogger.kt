@@ -25,9 +25,11 @@ data class TripSample(
     val stftB1Pct: Double? = null,
     val ltftB1Pct: Double? = null,
     val mafGs: Double? = null,
-    // Expanded v0.7.0 native & derived telemetry columns (canonical SAE/SI units)
+    // Expanded v0.7.0 universal native & derived telemetry columns (canonical SAE/SI units)
     val mapKpa: Int? = null,
+    val baroKpa: Int? = null,
     val timingAdvanceDeg: Double? = null,
+    val o2B1S1NbV: Double? = null,
     val o2B1S2V: Double? = null,
     val o2B1S1Lambda: Double? = null,
     val o2B1S1V: Double? = null,
@@ -190,7 +192,7 @@ class TripCsvLogger(
 
         const val CSV_HEADER =
             "timestamp_iso,elapsed_ms,voltage_v,rpm,speed_kmh,coolant_c,intake_c,engine_load_pct,throttle_pct,stft_b1_pct,ltft_b1_pct,maf_gs," +
-                "map_kpa,timing_advance_deg,o2_b1s2_v,o2_b1s1_lambda,o2_b1s1_v,boost_bar,measured_afr,ve_pct,inst_fuel_l100km,avg_fuel_l100km,wheel_power_kw,engine_torque_nm,moving_time_ms,stationary_time_ms"
+                "map_kpa,baro_kpa,timing_advance_deg,o2_b1s1_nb_v,o2_b1s2_v,o2_b1s1_lambda,o2_b1s1_v,boost_vacuum_bar,measured_afr,ve_pct,inst_fuel_l100km,avg_fuel_l100km,wheel_power_kw,engine_torque_nm,moving_time_ms,stationary_time_ms"
 
         private val FILE_NAME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
@@ -210,7 +212,9 @@ class TripCsvLogger(
                 sample.ltftB1Pct?.let { "%.2f".format(Locale.US, it) } ?: "",
                 sample.mafGs?.let { "%.2f".format(Locale.US, it) } ?: "",
                 sample.mapKpa?.toString() ?: "",
+                sample.baroKpa?.toString() ?: "",
                 sample.timingAdvanceDeg?.let { "%.1f".format(Locale.US, it) } ?: "",
+                sample.o2B1S1NbV?.let { "%.3f".format(Locale.US, it) } ?: "",
                 sample.o2B1S2V?.let { "%.3f".format(Locale.US, it) } ?: "",
                 sample.o2B1S1Lambda?.let { "%.4f".format(Locale.US, it) } ?: "",
                 sample.o2B1S1V?.let { "%.3f".format(Locale.US, it) } ?: "",

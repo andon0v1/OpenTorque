@@ -39,7 +39,7 @@ class TelemetryRingBuffer(
 
 enum class ChartMetric(val label: String, val unitMetric: String, val unitImperial: String) {
     RPM("RPM", "rpm", "rpm"),
-    BOOST("Boost", "bar", "psi"),
+    BOOST("Boost / Vacuum", "bar", "psi"),
     AFR("AFR", ":1", ":1"),
     SPEED("Speed", "km/h", "mph"),
     COOLANT("Coolant", "°C", "°F"),

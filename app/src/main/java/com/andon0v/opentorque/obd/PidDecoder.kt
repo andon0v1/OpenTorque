@@ -45,9 +45,11 @@ object PidDecoder {
     const val PID_INTAKE_AIR_TEMP = 0x0F
     const val PID_MAF_RATE = 0x10
     const val PID_THROTTLE_POS = 0x11
+    const val PID_O2_B1S1_NARROWBAND = 0x14
     const val PID_O2_B1S2_NARROWBAND = 0x15
     const val PID_SUPPORTED_21_40 = 0x20
     const val PID_O2_B1S1_WIDEBAND = 0x24
+    const val PID_BAROMETRIC_PRESSURE = 0x33
 
     val CORE_FALLBACK_PIDS: Set<Int> = setOf(
         PID_ENGINE_RPM,
@@ -67,8 +69,10 @@ object PidDecoder {
         PID_STFT_BANK_1,
         PID_LTFT_BANK_1,
         PID_MAF_RATE,
+        PID_O2_B1S1_NARROWBAND,
         PID_O2_B1S2_NARROWBAND,
-        PID_O2_B1S1_WIDEBAND
+        PID_O2_B1S1_WIDEBAND,
+        PID_BAROMETRIC_PRESSURE
     )
 
     private val NON_HEX_DATA_TOKENS = listOf(
@@ -201,15 +205,33 @@ object PidDecoder {
     }
 
     /**
+     * O2 Bank 1 Sensor 1 Narrowband (`0114`):
+     * - Voltage: `A / 200.0` V
+     * - Optional short-term fuel trim from byte B when `B != 0xFF`: `(B - 128) * 100.0 / 128.0` %
+     */
+    fun decodeO2B1S1Narrowband(rawResponse: String): O2NarrowbandReading? =
+        decodeNarrowbandO2(rawResponse, PID_O2_B1S1_NARROWBAND)
+
+    /** Convenience voltage-only decoder for O2 Bank 1 Sensor 1 Narrowband (`0114`). */
+    fun decodeO2B1S1NarrowbandVoltage(rawResponse: String): Double? =
+        decodeO2B1S1Narrowband(rawResponse)?.voltageV
+
+    /**
      * O2 Bank 1 Sensor 2 Narrowband (`0115`):
      * - Voltage: `A / 200.0` V
      * - Optional short-term fuel trim from byte B when `B != 0xFF`: `(B - 128) * 100.0 / 128.0` %
      */
-    fun decodeO2B1S2(rawResponse: String): O2NarrowbandReading? {
+    fun decodeO2B1S2(rawResponse: String): O2NarrowbandReading? =
+        decodeNarrowbandO2(rawResponse, PID_O2_B1S2_NARROWBAND)
+
+    /** Convenience voltage-only decoder for O2 Bank 1 Sensor 2 (`0115`). */
+    fun decodeO2B1S2Voltage(rawResponse: String): Double? = decodeO2B1S2(rawResponse)?.voltageV
+
+    private fun decodeNarrowbandO2(rawResponse: String, pid: Int): O2NarrowbandReading? {
         val twoBytes = extractPidBytes(
             rawResponse,
             SERVICE_CURRENT_DATA_RESPONSE,
-            PID_O2_B1S2_NARROWBAND,
+            pid,
             2
         )
         if (twoBytes != null) {
@@ -220,14 +242,11 @@ object PidDecoder {
         val oneByte = extractPidBytes(
             rawResponse,
             SERVICE_CURRENT_DATA_RESPONSE,
-            PID_O2_B1S2_NARROWBAND,
+            pid,
             1
         ) ?: return null
         return O2NarrowbandReading(voltageV = (oneByte[0] and 0xFF) / 200.0, shortTermTrimPct = null)
     }
-
-    /** Convenience voltage-only decoder for O2 Bank 1 Sensor 2 (`0115`). */
-    fun decodeO2B1S2Voltage(rawResponse: String): Double? = decodeO2B1S2(rawResponse)?.voltageV
 
     /**
      * O2 Bank 1 Sensor 1 Wideband (`0124`) — 4 data bytes (`A B C D`):
@@ -249,6 +268,17 @@ object PidDecoder {
             equivalenceRatioLambda = lambda,
             voltageV = voltage
         )
+    }
+
+    /** Absolute Barometric Pressure (`0133`): `A` kPa */
+    fun decodeBarometricPressureKpa(rawResponse: String): Int? {
+        val bytes = extractPidBytes(
+            rawResponse,
+            SERVICE_CURRENT_DATA_RESPONSE,
+            PID_BAROMETRIC_PRESSURE,
+            1
+        ) ?: return null
+        return bytes[0]
     }
 
     // --- Pure shared SAE J1979 conversion math (used by Mode 01 & Mode 02) ---

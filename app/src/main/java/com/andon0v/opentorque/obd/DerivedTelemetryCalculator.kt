@@ -1,6 +1,7 @@
 package com.andon0v.opentorque.obd
 
 import java.util.Locale
+import kotlin.math.abs
 
 enum class FuelTypePreset(
     val label: String,
@@ -14,8 +15,8 @@ enum class FuelTypePreset(
 }
 
 /**
- * Vehicle calibration profile used by [DerivedTelemetryCalculator].
- * Defaults out-of-the-box to the Mercedes-Benz W203 M271 1.8L Kompressor.
+ * Universal vehicle calibration profile used by [DerivedTelemetryCalculator].
+ * Defaults out-of-the-box to a neutral universal baseline (`Standard 1.6L Petrol`).
  */
 data class VehicleProfile(
     val name: String = DEFAULT_NAME,
@@ -26,14 +27,82 @@ data class VehicleProfile(
     val fuelDensityGramsPerLiter: Double = DEFAULT_FUEL_DENSITY_G_PER_L
 ) {
     companion object {
-        const val DEFAULT_NAME = "Mercedes W203 M271 1.8L"
-        const val DEFAULT_DISPLACEMENT_LITERS = 1.796
-        const val DEFAULT_MASS_KG = 1475.0
+        const val DEFAULT_NAME = "Standard 1.6L Petrol"
+        const val DEFAULT_DISPLACEMENT_LITERS = 1.6
+        const val DEFAULT_MASS_KG = 1400.0
         const val DEFAULT_STOICH_AFR = 14.7
         const val DEFAULT_BAROMETRIC_KPA = 101.325
         const val DEFAULT_FUEL_DENSITY_G_PER_L = 737.0
 
-        val W203_M271 = VehicleProfile()
+        val DEFAULT = VehicleProfile()
+    }
+}
+
+/**
+ * Universal quick-fill vehicle profile templates selectable from Settings.
+ */
+enum class VehicleProfileTemplate(
+    val label: String,
+    val profile: VehicleProfile?
+) {
+    COMPACT_PETROL(
+        label = "1.4L–1.6L Compact",
+        profile = VehicleProfile(
+            name = "Standard 1.6L Petrol",
+            displacementLiters = 1.6,
+            vehicleMassKg = 1400.0,
+            stoichAfr = 14.7,
+            barometricKpa = 101.325,
+            fuelDensityGramsPerLiter = 737.0
+        )
+    ),
+    FORCED_INDUCTION(
+        label = "1.8L–2.0L Turbo / Supercharged",
+        profile = VehicleProfile(
+            name = "1.8L–2.0L Turbo / Supercharged",
+            displacementLiters = 1.8,
+            vehicleMassKg = 1475.0,
+            stoichAfr = 14.7,
+            barometricKpa = 101.325,
+            fuelDensityGramsPerLiter = 737.0
+        )
+    ),
+    TURBO_DIESEL(
+        label = "2.0L Turbo Diesel",
+        profile = VehicleProfile(
+            name = "2.0L Turbo Diesel",
+            displacementLiters = 2.0,
+            vehicleMassKg = 1550.0,
+            stoichAfr = 14.5,
+            barometricKpa = 101.325,
+            fuelDensityGramsPerLiter = 835.0
+        )
+    ),
+    V6_SUV(
+        label = "3.0L+ V6 / SUV",
+        profile = VehicleProfile(
+            name = "3.0L+ V6 / SUV",
+            displacementLiters = 3.0,
+            vehicleMassKg = 2050.0,
+            stoichAfr = 14.7,
+            barometricKpa = 101.325,
+            fuelDensityGramsPerLiter = 737.0
+        )
+    ),
+    CUSTOM(
+        label = "Custom",
+        profile = null
+    );
+
+    companion object {
+        fun match(profile: VehicleProfile): VehicleProfileTemplate {
+            return entries.firstOrNull { template ->
+                val p = template.profile ?: return@firstOrNull false
+                abs(p.displacementLiters - profile.displacementLiters) < 0.05 &&
+                    abs(p.vehicleMassKg - profile.vehicleMassKg) < 10.0 &&
+                    abs(p.stoichAfr - profile.stoichAfr) < 0.05
+            } ?: CUSTOM
+        }
     }
 }
 
@@ -44,6 +113,7 @@ data class TelemetryTickInput(
     val rpm: Double? = null,
     val speedKmh: Int? = null,
     val mapKpa: Int? = null,
+    val barometricKpa: Int? = null,
     val intakeTempC: Int? = null,
     val mafGs: Double? = null,
     val engineLoadPct: Double? = null,
@@ -57,6 +127,7 @@ data class TelemetryTickInput(
 data class DerivedTelemetrySnapshot(
     val measuredAfr: Double? = null,
     val boostBar: Double? = null,
+    val effectiveBarometricKpa: Double = VehicleProfile.DEFAULT_BAROMETRIC_KPA,
     val volumetricEfficiencyPct: Double? = null,
     val instantFuelEconomyLPer100Km: Double? = null,
     val averageFuelEconomyLPer100Km: Double? = null,
@@ -73,7 +144,7 @@ data class DerivedTelemetrySnapshot(
  * Zero Android framework dependencies.
  */
 class DerivedTelemetryCalculator(
-    private var profile: VehicleProfile = VehicleProfile.W203_M271
+    private var profile: VehicleProfile = VehicleProfile.DEFAULT
 ) {
     private var lastTickMs: Long? = null
     private var prevSpeedMs: Double? = null
@@ -129,14 +200,20 @@ class DerivedTelemetryCalculator(
             }
         }
 
+        // Dynamic barometric baseline: prefer live PID 0133 when valid, fallback to profile baseline (101.325 kPa)
+        val effectiveBaroKpa = input.barometricKpa
+            ?.takeIf { it in 60..115 }
+            ?.toDouble()
+            ?: profile.barometricKpa
+
         // 1. Measured AFR from Wideband Lambda (0124)
         val measuredAfr = input.widebandLambda?.let { lambda ->
             lambda * profile.stoichAfr
         }
 
-        // 2. Kompressor Boost / Vacuum in bar
+        // 2. Boost / Vacuum in bar relative to ambient barometric pressure
         val boostBar = input.mapKpa?.let { map ->
-            (map - profile.barometricKpa) / 100.0
+            (map - effectiveBaroKpa) / 100.0
         }
 
         // 3. Theoretical 100% VE air mass flow (g/s) for 4-stroke engine:
@@ -157,7 +234,7 @@ class DerivedTelemetryCalculator(
                 input.engineLoadPct.coerceIn(0.0, 150.0)
             }
             input.mapKpa != null -> {
-                ((input.mapKpa / profile.barometricKpa) * ASSUMED_SPEED_DENSITY_VE * 100.0).coerceIn(0.0, 150.0)
+                ((input.mapKpa / effectiveBaroKpa) * ASSUMED_SPEED_DENSITY_VE * 100.0).coerceIn(0.0, 150.0)
             }
             else -> null
         }
@@ -208,7 +285,7 @@ class DerivedTelemetryCalculator(
                 0.0
             }
             val rollingForceN = ROLLING_RESISTANCE_COEFF * profile.vehicleMassKg * GRAVITY_MS2
-            val aeroForceN = 0.5 * AIR_DENSITY_KG_M3 * W203_CDA_M2 * currentSpeedMs * currentSpeedMs
+            val aeroForceN = 0.5 * AIR_DENSITY_KG_M3 * STANDARD_CDA_M2 * currentSpeedMs * currentSpeedMs
             val accelForceN = profile.vehicleMassKg * accelMs2
             val rawPowerKw = (((rollingForceN + aeroForceN + accelForceN) * currentSpeedMs) / 1000.0)
                 .coerceAtLeast(0.0)
@@ -231,6 +308,7 @@ class DerivedTelemetryCalculator(
         return DerivedTelemetrySnapshot(
             measuredAfr = measuredAfr,
             boostBar = boostBar,
+            effectiveBarometricKpa = effectiveBaroKpa,
             volumetricEfficiencyPct = volumetricEfficiencyPct,
             instantFuelEconomyLPer100Km = instantFuelEconomyLPer100Km,
             averageFuelEconomyLPer100Km = averageFuelEconomyLPer100Km,
@@ -258,8 +336,8 @@ class DerivedTelemetryCalculator(
         private const val GRAVITY_MS2 = 9.80665
         private const val ROLLING_RESISTANCE_COEFF = 0.015
         private const val AIR_DENSITY_KG_M3 = 1.225
-        // W203 C-Class Sedan Cd (0.27) * Frontal Area (2.17 m^2)
-        private const val W203_CDA_M2 = 0.586
+        // Standard passenger car Cd * Frontal Area (e.g., 0.29 * 2.2 m^2)
+        private const val STANDARD_CDA_M2 = 0.638
         private const val POWER_EMA_ALPHA = 0.35
         // 60_000 / (2 * PI) = 9549.2965855 Nm·RPM per kW
         private const val POWER_TO_TORQUE_CONST = 9549.2965855
