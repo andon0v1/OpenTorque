@@ -17,11 +17,13 @@ import com.andon0v.opentorque.obd.ElmProtocolException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * BLE 4.0 GATT ELM327 transport implementing [ObdTransport].
@@ -228,6 +230,7 @@ class BleTransport(
             onLog?.invoke(ElmLogDirection.INFO, "Connecting BLE GATT to $deviceAddress…")
 
             try {
+                awaitGattCooldown()
                 val gatt = gattOpMutex.withLock {
                     val deferred = CompletableDeferred<Unit>()
                     connectDeferred = deferred
@@ -284,9 +287,17 @@ class BleTransport(
                 isConnected = true
 
                 val initResponses = ElmProtocol.INIT_COMMANDS.map { cmd ->
-                    sendCommandLocked(cmd, logTraffic = true)
+                    val resp = sendCommandLocked(cmd, logTraffic = true, timeoutMs = commandTimeoutMs)
+                    if (cmd == "ATZ") {
+                        delay(ElmProtocol.ATZ_SETTLE_DELAY_MS.milliseconds)
+                        reassembler.reset()
+                    }
+                    resp
                 }
-                val banner = initResponses.firstOrNull()?.ifBlank { "ELM327 BLE" } ?: "ELM327 BLE"
+                val banner = ElmProtocol.sanitizeAdapterBanner(
+                    raw = initResponses.firstOrNull().orEmpty(),
+                    fallback = "ELM327 BLE"
+                )
                 adapterInfo = "$banner (${profile.name})"
                 onLog?.invoke(ElmLogDirection.INFO, "Initialized BLE adapter: $adapterInfo")
             } catch (e: Exception) {
@@ -329,14 +340,21 @@ class BleTransport(
 
     override suspend fun sendCommand(command: String): String = withContext(ioDispatcher) {
         commandMutex.withLock {
-            sendCommandLocked(command, logTraffic = false)
+            sendCommandLocked(command, logTraffic = false, timeoutMs = commandTimeoutMs)
+        }
+    }
+
+    override suspend fun sendCommand(command: String, timeoutMs: Long): String = withContext(ioDispatcher) {
+        commandMutex.withLock {
+            sendCommandLocked(command, logTraffic = false, timeoutMs = timeoutMs.coerceAtLeast(500L))
         }
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun sendCommandLocked(
         command: String,
-        logTraffic: Boolean
+        logTraffic: Boolean,
+        timeoutMs: Long
     ): String {
         val gatt = bluetoothGatt
         val writeChar = writeCharacteristic
@@ -368,17 +386,17 @@ class BleTransport(
                     characteristicWriteDeferred = null
                     throw IOException("Failed to initiate BLE write for '$trimmed'.")
                 }
-                withTimeout(commandTimeoutMs) { writeDef.await() }
+                withTimeout(timeoutMs) { writeDef.await() }
                 characteristicWriteDeferred = null
             }
 
-            val raw = withTimeout(commandTimeoutMs) { respDeferred.await() }
+            val raw = withTimeout(timeoutMs) { respDeferred.await() }
             val cleaned = ElmProtocol.sanitizeResponse(rawResponse = raw, command = trimmed)
             if (logTraffic) onLog?.invoke(ElmLogDirection.RX, cleaned.ifEmpty { "(empty)" })
             return cleaned
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             val timeoutErr = ElmProtocolException(
-                "BLE timeout waiting for ELM327 '>' prompt for '$trimmed' after ${commandTimeoutMs}ms",
+                "BLE timeout waiting for ELM327 '>' prompt for '$trimmed' after ${timeoutMs}ms",
                 e
             )
             if (logTraffic) onLog?.invoke(ElmLogDirection.ERROR, timeoutErr.message.orEmpty())
@@ -445,6 +463,17 @@ class BleTransport(
         responseDeferred?.completeExceptionally(error)
     }
 
+    private suspend fun awaitGattCooldown() {
+        val lastClosed = lastClosedMonotonicMs
+        if (lastClosed <= 0L) return
+        val elapsedMs = (System.nanoTime() / NANOS_PER_MS) - lastClosed
+        val remainingMs = ElmProtocol.SOCKET_COOLDOWN_MS - elapsedMs
+        if (remainingMs > 0L) {
+            onLog?.invoke(ElmLogDirection.INFO, "Waiting ${remainingMs}ms BLE cooldown before reconnect")
+            delay(remainingMs.milliseconds)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun closeGattStateOnly(gatt: BluetoothGatt) {
         isConnected = false
@@ -456,11 +485,13 @@ class BleTransport(
         if (bluetoothGatt === gatt) {
             runCatching { gatt.close() }
             bluetoothGatt = null
+            lastClosedMonotonicMs = System.nanoTime() / NANOS_PER_MS
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun closeResourcesLocked() {
+        val hadGatt = bluetoothGatt != null || isConnected
         isConnected = false
         adapterInfo = null
         activeProfile = null
@@ -475,6 +506,9 @@ class BleTransport(
             runCatching { gatt.disconnect() }
             runCatching { gatt.close() }
         }
+        if (hadGatt) {
+            lastClosedMonotonicMs = System.nanoTime() / NANOS_PER_MS
+        }
     }
 
     companion object {
@@ -482,5 +516,9 @@ class BleTransport(
         const val DEFAULT_CONNECT_TIMEOUT_MS = 10_000L
         private const val GATT_MTU_TIMEOUT_MS = 2_000L
         private const val PREFERRED_MTU = 185
+        private const val NANOS_PER_MS = 1_000_000L
+
+        @Volatile
+        private var lastClosedMonotonicMs: Long = 0L
     }
 }

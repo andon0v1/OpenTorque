@@ -1,9 +1,11 @@
 package com.andon0v.opentorque.obd
 
 import com.andon0v.opentorque.transport.ObdTransport
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Pure Kotlin ELM327 protocol handler with zero Android framework dependencies.
@@ -13,6 +15,8 @@ import java.util.Locale
  */
 class ElmProtocol(
     private val transport: ObdTransport,
+    private val busInitRetryDelayMs: Long = BUS_INIT_RETRY_DELAY_MS,
+    private val atzSettleDelayMs: Long = 0L,
     private val onLog: ((ElmLogDirection, String) -> Unit)? = null
 ) {
     private val commandMutex = Mutex()
@@ -23,21 +27,30 @@ class ElmProtocol(
      */
     suspend fun initialize(): List<String> {
         return INIT_COMMANDS.map { command ->
-            sendRawCommand(command)
+            val response = sendRawCommand(command)
+            if (command == "ATZ" && atzSettleDelayMs > 0L) {
+                delay(atzSettleDelayMs.milliseconds)
+            }
+            response
         }
     }
 
     /**
      * Sends a single AT or OBD-II command under the half-duplex mutex, validates the `>` prompt
-     * if preserved by the transport, and strips prompt, line endings, `SEARCHING...`, and echo text.
+     * if preserved by the transport, and strips non-printable garbage, prompt, line endings,
+     * `SEARCHING...`, and echo text.
      */
-    suspend fun sendRawCommand(command: String): String = commandMutex.withLock {
+    suspend fun sendRawCommand(command: String, timeoutMs: Long? = null): String = commandMutex.withLock {
         val trimmedCommand = command.trim()
         require(trimmedCommand.isNotEmpty()) { "Command must not be blank" }
 
         onLog?.invoke(ElmLogDirection.TX, trimmedCommand)
         val rawResponse = try {
-            transport.sendCommand(trimmedCommand)
+            if (timeoutMs != null) {
+                transport.sendCommand(trimmedCommand, timeoutMs)
+            } else {
+                transport.sendCommand(trimmedCommand)
+            }
         } catch (e: Exception) {
             onLog?.invoke(ElmLogDirection.ERROR, e.message ?: "Transport error for '$trimmedCommand'")
             throw e
@@ -55,69 +68,134 @@ class ElmProtocol(
     }
 
     /**
-     * Queries `0100` to discover supported Mode 01 PIDs (0x01–0x20).
+     * Sends an initial ECU bus-init query (`0100` or `0120`) with a 10s timeout (`BUS_INIT_TIMEOUT_MS`)
+     * so `ATSP0` protocol `SEARCHING...` has time to settle, retrying once after [busInitRetryDelayMs]
+     * on timeout or transient `BUS INIT` / `UNABLE TO CONNECT` responses.
+     */
+    suspend fun sendBusInitCommandWithRetry(command: String): String {
+        var firstError: ElmProtocolException? = null
+        val firstResponse = try {
+            sendRawCommand(command, timeoutMs = BUS_INIT_TIMEOUT_MS)
+        } catch (e: ElmProtocolException) {
+            firstError = e
+            null
+        }
+
+        if (firstResponse != null && !isRetryableBusInitResponse(firstResponse)) {
+            return firstResponse
+        }
+
+        val reason = firstError?.message ?: firstResponse ?: "transient bus init error"
+        onLog?.invoke(
+            ElmLogDirection.INFO,
+            "Bus-init query '$command' retrying once after ${busInitRetryDelayMs}ms ($reason)"
+        )
+        if (busInitRetryDelayMs > 0L) {
+            delay(busInitRetryDelayMs)
+        }
+        return sendRawCommand(command, timeoutMs = BUS_INIT_TIMEOUT_MS)
+    }
+
+    /**
+     * Queries `0100` to discover supported Mode 01 PIDs (0x01–0x20), and chains to `0120`
+     * when bit 0 (`0x20`) indicates PIDs `0x21–0x40` (such as `0124` Wideband O2) are supported.
      * Falls back to [PidDecoder.CORE_FALLBACK_PIDS] when `0100` returns `NO DATA` or empty.
      */
     suspend fun readSupportedPids(): Set<Int> {
-        val response = sendRawCommand(CMD_SUPPORTED_PIDS_01_20)
-        val discovered = PidDecoder.decodeSupportedPids(response)
+        val response01_20 = sendBusInitCommandWithRetry(CMD_SUPPORTED_PIDS_01_20)
+        val discovered = LinkedHashSet(
+            PidDecoder.decodeSupportedPids(response01_20, PidDecoder.PID_SUPPORTED_01_20)
+        )
+        if (PidDecoder.PID_SUPPORTED_21_40 in discovered) {
+            val response21_40 = runCatching {
+                sendBusInitCommandWithRetry(CMD_SUPPORTED_PIDS_21_40)
+            }.getOrNull()
+            if (response21_40 != null) {
+                discovered.addAll(
+                    PidDecoder.decodeSupportedPids(response21_40, PidDecoder.PID_SUPPORTED_21_40)
+                )
+            }
+        }
         return discovered.ifEmpty { PidDecoder.CORE_FALLBACK_PIDS }
     }
 
     /** Queries Mode `0101` MIL status, DTC count, and emission readiness monitors. */
     suspend fun readReadiness(): ReadinessStatus? {
-        val response = sendRawCommand(CMD_READINESS)
+        val response = sendRawCommand(CMD_READINESS, timeoutMs = POLLING_TIMEOUT_MS)
         return ReadinessDecoder.decode(response)
     }
 
     suspend fun readBatteryVoltage(): Double? {
-        val response = sendRawCommand(CMD_VOLTAGE)
+        val response = sendRawCommand(CMD_VOLTAGE, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeBatteryVoltage(response)
     }
 
     suspend fun readEngineLoadPct(): Double? {
-        val response = sendRawCommand(CMD_ENGINE_LOAD)
+        val response = sendRawCommand(CMD_ENGINE_LOAD, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeEngineLoadPct(response)
     }
 
     suspend fun readCoolantTempC(): Int? {
-        val response = sendRawCommand(CMD_COOLANT_TEMP)
+        val response = sendRawCommand(CMD_COOLANT_TEMP, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeCoolantTempC(response)
     }
 
     suspend fun readStftBank1Pct(): Double? {
-        val response = sendRawCommand(CMD_STFT_BANK_1)
+        val response = sendRawCommand(CMD_STFT_BANK_1, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeStftBank1Pct(response)
     }
 
     suspend fun readLtftBank1Pct(): Double? {
-        val response = sendRawCommand(CMD_LTFT_BANK_1)
+        val response = sendRawCommand(CMD_LTFT_BANK_1, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeLtftBank1Pct(response)
     }
 
+    suspend fun readIntakeMapKpa(): Int? {
+        val response = sendRawCommand(CMD_INTAKE_MAP, timeoutMs = POLLING_TIMEOUT_MS)
+        return PidDecoder.decodeIntakeMapKpa(response)
+    }
+
     suspend fun readRpm(): Double? {
-        val response = sendRawCommand(CMD_RPM)
+        val response = sendRawCommand(CMD_RPM, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeRpm(response)
     }
 
     suspend fun readSpeedKmh(): Int? {
-        val response = sendRawCommand(CMD_SPEED)
+        val response = sendRawCommand(CMD_SPEED, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeSpeedKmh(response)
     }
 
+    suspend fun readTimingAdvanceDeg(): Double? {
+        val response = sendRawCommand(CMD_TIMING_ADVANCE, timeoutMs = POLLING_TIMEOUT_MS)
+        return PidDecoder.decodeTimingAdvanceDeg(response)
+    }
+
     suspend fun readIntakeAirTempC(): Int? {
-        val response = sendRawCommand(CMD_INTAKE_AIR_TEMP)
+        val response = sendRawCommand(CMD_INTAKE_AIR_TEMP, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeIntakeAirTempC(response)
     }
 
     suspend fun readMafGramsPerSec(): Double? {
-        val response = sendRawCommand(CMD_MAF_RATE)
+        val response = sendRawCommand(CMD_MAF_RATE, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeMafGramsPerSec(response)
     }
 
     suspend fun readThrottlePct(): Double? {
-        val response = sendRawCommand(CMD_THROTTLE_POS)
+        val response = sendRawCommand(CMD_THROTTLE_POS, timeoutMs = POLLING_TIMEOUT_MS)
         return PidDecoder.decodeThrottlePct(response)
+    }
+
+    suspend fun readO2B1S2(): O2NarrowbandReading? {
+        val response = sendRawCommand(CMD_O2_B1S2, timeoutMs = POLLING_TIMEOUT_MS)
+        return PidDecoder.decodeO2B1S2(response)
+    }
+
+    /**
+     * Polls Mode `0124` ONCE and decodes both Wideband Equivalence Ratio (λ) and Voltage (V).
+     */
+    suspend fun readWidebandO2B1S1(): WidebandO2Reading? {
+        val response = sendRawCommand(CMD_O2_B1S1_WIDEBAND, timeoutMs = POLLING_TIMEOUT_MS)
+        return PidDecoder.decodeWidebandO2B1S1(response)
     }
 
     /** Reads Mode `03` Stored DTCs. */
@@ -181,6 +259,21 @@ class ElmProtocol(
     companion object {
         const val PROMPT_CHAR = '>'
 
+        /** Extended timeout for initial ECU protocol negotiation (`0100` / `0120` under `ATSP0`). */
+        const val BUS_INIT_TIMEOUT_MS = 10_000L
+
+        /** Fast timeout for steady-state Mode 01 PID polling once the ECU bus is initialized. */
+        const val POLLING_TIMEOUT_MS = 2_500L
+
+        /** Settle delay before retrying a failed/timed-out `0100` or `0120` bus-init query. */
+        const val BUS_INIT_RETRY_DELAY_MS = 600L
+
+        /** Settle delay after `ATZ` reset and after socket teardown before reconnecting. */
+        const val ATZ_SETTLE_DELAY_MS = 800L
+        const val SOCKET_COOLDOWN_MS = 800L
+
+        private val NON_PRINTABLE_ASCII_REGEX = Regex("[^\\x20-\\x7E]")
+
         val INIT_COMMANDS: List<String> = listOf(
             "ATZ",
             "ATE0",
@@ -192,16 +285,21 @@ class ElmProtocol(
 
         const val CMD_VOLTAGE = "ATRV"
         const val CMD_SUPPORTED_PIDS_01_20 = "0100"
+        const val CMD_SUPPORTED_PIDS_21_40 = "0120"
         const val CMD_READINESS = "0101"
         const val CMD_ENGINE_LOAD = "0104"
         const val CMD_COOLANT_TEMP = "0105"
         const val CMD_STFT_BANK_1 = "0106"
         const val CMD_LTFT_BANK_1 = "0107"
+        const val CMD_INTAKE_MAP = "010B"
         const val CMD_RPM = "010C"
         const val CMD_SPEED = "010D"
+        const val CMD_TIMING_ADVANCE = "010E"
         const val CMD_INTAKE_AIR_TEMP = "010F"
         const val CMD_MAF_RATE = "0110"
         const val CMD_THROTTLE_POS = "0111"
+        const val CMD_O2_B1S2 = "0115"
+        const val CMD_O2_B1S1_WIDEBAND = "0124"
 
         const val CMD_READ_DTCS = "03"
         const val CMD_READ_PENDING_DTCS = "07"
@@ -216,9 +314,27 @@ class ElmProtocol(
         const val CMD_FF_RPM = "020C00"
         const val CMD_FF_SPEED = "020D00"
 
+        fun isRetryableBusInitResponse(response: String): Boolean {
+            val upper = response.uppercase(Locale.US)
+            return upper.contains("BUS INIT") || upper.contains("UNABLE TO CONNECT")
+        }
+
         /**
-         * Strips the `>` prompt delimiter (and anything after it), `\r`/`\n` wrappers,
-         * `SEARCHING...` status lines, and an optional echoed [command] line.
+         * Strips non-printable / non-ASCII garbage (`[^\x20-\x7E]`, including `\uFFFD`) from
+         * `ATI`/`ATZ` adapter banners so e.g. `\uFFFD ELM327 v2.1` renders cleanly as `ELM327 v2.1`.
+         */
+        fun sanitizeAdapterBanner(raw: String, fallback: String = "ELM327"): String {
+            val cleaned = sanitizeResponse(rawResponse = raw, command = "ATZ")
+                .lineSequence()
+                .map { it.replace(NON_PRINTABLE_ASCII_REGEX, "").trim() }
+                .firstOrNull { it.isNotEmpty() && !it.equals("OK", ignoreCase = true) }
+            return cleaned?.ifBlank { fallback } ?: fallback
+        }
+
+        /**
+         * Strips the `>` prompt delimiter (and anything after it), non-printable/non-ASCII bytes
+         * (`[^\x20-\x7E]`, including `\uFFFD`), `\r`/`\n` wrappers, `SEARCHING...` status lines,
+         * and an optional echoed [command] line.
          */
         fun sanitizeResponse(rawResponse: String, command: String = ""): String {
             val normalizedCmd = command.trim().uppercase(Locale.US).replace(" ", "")
@@ -227,7 +343,7 @@ class ElmProtocol(
                 .replace("\r\n", "\n")
                 .replace('\r', '\n')
                 .lineSequence()
-                .map { it.trim() }
+                .map { line -> line.replace(NON_PRINTABLE_ASCII_REGEX, "").trim() }
                 .filter { it.isNotEmpty() }
                 .filterNot { line -> line.uppercase(Locale.US).startsWith("SEARCHING") }
                 .filterNot { line ->

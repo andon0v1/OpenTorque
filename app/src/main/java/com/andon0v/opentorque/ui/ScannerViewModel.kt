@@ -10,6 +10,9 @@ import com.andon0v.opentorque.logging.TripSample
 import com.andon0v.opentorque.obd.AlertLevel
 import com.andon0v.opentorque.obd.CustomPidDefinition
 import com.andon0v.opentorque.obd.CustomPidJsonCodec
+import com.andon0v.opentorque.obd.DerivedTelemetryCalculator
+import com.andon0v.opentorque.obd.DerivedTelemetrySnapshot
+import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.ElmLogBuffer
@@ -17,11 +20,17 @@ import com.andon0v.opentorque.obd.ElmLogDirection
 import com.andon0v.opentorque.obd.ElmLogEntry
 import com.andon0v.opentorque.obd.ElmProtocol
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
+import com.andon0v.opentorque.obd.O2NarrowbandReading
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.ReadinessStatus
 import com.andon0v.opentorque.obd.ReconnectBackoff
+import com.andon0v.opentorque.obd.SpeedUnit
 import com.andon0v.opentorque.obd.TelemetryThresholds
+import com.andon0v.opentorque.obd.TelemetryTickInput
+import com.andon0v.opentorque.obd.TempUnit
 import com.andon0v.opentorque.obd.ThresholdEvaluator
+import com.andon0v.opentorque.obd.VehicleProfile
+import com.andon0v.opentorque.obd.WidebandO2Reading
 import com.andon0v.opentorque.transport.BleDeviceInfo
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.MockEcuTransport
@@ -41,6 +50,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -87,14 +98,26 @@ data class TelemetryPeaks(
     val intakeTempC: MetricRange = MetricRange(),
     val stftBank1Pct: MetricRange = MetricRange(),
     val ltftBank1Pct: MetricRange = MetricRange(),
-    val mafGs: MetricRange = MetricRange()
+    val mafGs: MetricRange = MetricRange(),
+    val mapKpa: MetricRange = MetricRange(),
+    val boostBar: MetricRange = MetricRange(),
+    val timingAdvanceDeg: MetricRange = MetricRange(),
+    val o2B1S2V: MetricRange = MetricRange(),
+    val widebandLambda: MetricRange = MetricRange(),
+    val widebandVoltageV: MetricRange = MetricRange(),
+    val measuredAfr: MetricRange = MetricRange(),
+    val volumetricEfficiencyPct: MetricRange = MetricRange(),
+    val wheelPowerKw: MetricRange = MetricRange()
 )
 
 data class ScannerUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val selectedTarget: AdapterTarget = AdapterTarget.MockEcu,
     val savedAdapter: SavedAdapterConfig? = null,
+    val autoConnectOnLaunch: Boolean = true,
     val autoReconnectEnabled: Boolean = true,
+    val autoRecordCsvOnConnect: Boolean = false,
+    val pollingIntervalMs: Long = PollingIntervalPreset.BALANCED.intervalMs,
     val isReconnecting: Boolean = false,
     val reconnectAttempt: Int = 0,
     val reconnectMaxAttempts: Int = ReconnectBackoff.DEFAULT_MAX_RETRIES,
@@ -103,7 +126,7 @@ data class ScannerUiState(
     val connectionError: String? = null,
     val adapterInfo: String? = null,
     val supportedPids: Set<Int> = emptySet(),
-    // Live telemetry
+    // Live native telemetry (canonical SAE units)
     val voltageV: Double? = null,
     val rpm: Double? = null,
     val speedKmh: Int? = null,
@@ -114,6 +137,15 @@ data class ScannerUiState(
     val stftBank1Pct: Double? = null,
     val ltftBank1Pct: Double? = null,
     val mafGs: Double? = null,
+    val mapKpa: Int? = null,
+    val timingAdvanceDeg: Double? = null,
+    val o2B1S2VoltageV: Double? = null,
+    val o2B1S2StftPct: Double? = null,
+    val widebandLambda: Double? = null,
+    val widebandVoltageV: Double? = null,
+    // Derived / virtual M271 telemetry (zero extra OBD requests)
+    val derived: DerivedTelemetrySnapshot = DerivedTelemetrySnapshot(),
+    val vehicleProfile: VehicleProfile = VehicleProfile.W203_M271,
     val peaks: TelemetryPeaks = TelemetryPeaks(),
     // Threshold warnings & haptics
     val thresholds: TelemetryThresholds = TelemetryThresholds(),
@@ -123,12 +155,12 @@ data class ScannerUiState(
     val chartHistory: TelemetryChartHistory = TelemetryChartHistory(),
     val isChartPaused: Boolean = false,
     // Cockpit presets, visibility & HUD
-    val activePreset: CockpitPreset = CockpitPreset.DIAGNOSTICS,
-    val hiddenGauges: Set<GaugeId> = emptySet(),
+    val activePreset: CockpitPreset = CockpitPreset.DRIVE,
+    val hiddenGauges: Set<GaugeId> = CockpitPreset.DRIVE.hiddenGauges,
     val isNightHudEnabled: Boolean = false,
     // Custom PIDs
     val customPids: List<CustomPidDefinition> = emptyList(),
-    // DTCs, Readiness & Freeze Frame
+    // Faults, Readiness & Freeze Frame
     val dtcs: List<DtcCode> = emptyList(),
     val hasScannedDtcs: Boolean = false,
     val isScanningDtcs: Boolean = false,
@@ -146,16 +178,18 @@ data class ScannerUiState(
     val tripSampleCount: Int = 0,
     val savedTrips: List<TripFileInfo> = emptyList(),
     val tripStatusMessage: String? = null,
-    // Bluetooth Classic & BLE
+    // Bluetooth Classic & BLE + Favorites
     val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
     val bluetoothState: BluetoothListState = BluetoothListState.NOT_LOADED,
     val bleDevices: List<BleDeviceInfo> = emptyList(),
     val isBleScanning: Boolean = false,
     val bleScanError: String? = null,
+    val favoriteDeviceAddresses: Set<String> = emptySet(),
     // Preferences & raw console
     val mockHasFaults: Boolean = true,
     val hasAcceptedDisclaimer: Boolean = true,
     val keepScreenAwake: Boolean = true,
+    val displayUnits: DisplayUnits = DisplayUnits(),
     val unitSystem: UnitSystem = UnitSystem.METRIC,
     val rawLogs: List<ElmLogEntry> = emptyList()
 ) {
@@ -209,20 +243,28 @@ class ScannerViewModel(
     private val sessionBundleExporter: SessionBundleExporter? = null,
     private val backoff: ReconnectBackoff = ReconnectBackoff(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val appVersionName: String = "1.0"
+    private val appVersionName: String = "0.7.0"
 ) : ViewModel() {
 
     private val vmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val connectionMutex = Mutex()
     private var pollingJob: Job? = null
     private var reconnectJob: Job? = null
     private var userInitiatedDisconnect = false
+    private var startupAutoConnectAttempted = false
 
     private val logBuffer = ElmLogBuffer(maxEntries = ElmLogBuffer.DEFAULT_MAX_ENTRIES)
     private val logCallback: (ElmLogDirection, String) -> Unit = { direction, message ->
         appendLog(direction, message)
     }
 
+    private val derivedCalculator = DerivedTelemetryCalculator(
+        appPreferences?.vehicleProfile ?: VehicleProfile.W203_M271
+    )
+
     private val rpmBuffer = TelemetryRingBuffer()
+    private val boostBuffer = TelemetryRingBuffer()
+    private val afrBuffer = TelemetryRingBuffer()
     private val speedBuffer = TelemetryRingBuffer()
     private val coolantBuffer = TelemetryRingBuffer()
     private val throttleBuffer = TelemetryRingBuffer()
@@ -246,21 +288,30 @@ class ScannerViewModel(
         val initialCustomPids = appPreferences?.customPidsJson
             ?.let { CustomPidJsonCodec.import(it).getOrNull() }
             .orEmpty()
+        val initialPreset = appPreferences?.activePreset ?: CockpitPreset.DRIVE
+        val initialUnits = appPreferences?.displayUnits ?: DisplayUnits()
+        val initialProfile = appPreferences?.vehicleProfile ?: VehicleProfile.W203_M271
 
         _uiState = MutableStateFlow(
             ScannerUiState(
                 selectedTarget = restoredTarget,
                 savedAdapter = appPreferences?.savedAdapter,
+                autoConnectOnLaunch = appPreferences?.autoConnectOnLaunch ?: true,
                 autoReconnectEnabled = appPreferences?.autoReconnect ?: true,
+                autoRecordCsvOnConnect = appPreferences?.autoRecordCsvOnConnect ?: false,
+                pollingIntervalMs = appPreferences?.pollingIntervalMs ?: PollingIntervalPreset.BALANCED.intervalMs,
                 reconnectMaxAttempts = backoff.maxRetries,
+                vehicleProfile = initialProfile,
                 thresholds = appPreferences?.thresholds ?: TelemetryThresholds(),
                 hapticAlertsEnabled = appPreferences?.hapticAlertsEnabled ?: true,
-                activePreset = appPreferences?.activePreset ?: CockpitPreset.DIAGNOSTICS,
-                hiddenGauges = appPreferences?.hiddenGauges ?: emptySet(),
+                activePreset = initialPreset,
+                hiddenGauges = appPreferences?.hiddenGauges ?: initialPreset.hiddenGauges,
                 customPids = initialCustomPids,
+                favoriteDeviceAddresses = appPreferences?.favoriteDeviceAddresses ?: emptySet(),
                 mockHasFaults = mockTransport.hasStoredFaults,
                 hasAcceptedDisclaimer = appPreferences?.hasAcceptedDisclaimer ?: true,
                 keepScreenAwake = appPreferences?.keepScreenAwake ?: true,
+                displayUnits = initialUnits,
                 unitSystem = appPreferences?.unitSystem ?: UnitSystem.METRIC,
                 savedTrips = tripCsvLogger?.listTrips().orEmpty()
             )
@@ -304,7 +355,35 @@ class ScannerViewModel(
         _uiState.update { it.copy(savedAdapter = saved) }
     }
 
-    // --- Preferences, Presets, Thresholds & HUD ---
+    // --- Startup Auto-Connect ---
+
+    /**
+     * On cold app launch, if `autoConnectOnLaunch` is enabled, a saved physical adapter address
+     * exists, Bluetooth is turned on, and `BLUETOOTH_CONNECT` permission is granted, automatically
+     * connects once without manual button press.
+     */
+    fun attemptStartupAutoConnectIfEligible(
+        hasConnectPermission: Boolean,
+        isBluetoothEnabled: Boolean
+    ) {
+        if (startupAutoConnectAttempted) return
+        startupAutoConnectAttempted = true
+
+        val state = _uiState.value
+        if (!state.autoConnectOnLaunch) return
+        if (userInitiatedDisconnect) return
+        if (state.connectionState != ConnectionState.DISCONNECTED) return
+
+        val savedAddress = state.savedAdapter?.address
+        if (savedAddress.isNullOrBlank()) return
+        if (state.selectedTarget is AdapterTarget.MockEcu) return
+        if (!hasConnectPermission || !isBluetoothEnabled) return
+
+        appendLog(ElmLogDirection.INFO, "Startup auto-connect triggered for ${state.activeTargetName} ($savedAddress)")
+        connect(isReconnectAttempt = false)
+    }
+
+    // --- Preferences, Vehicle Profile, Units, Favorites & HUD ---
 
     fun acceptDisclaimer() {
         appPreferences?.hasAcceptedDisclaimer = true
@@ -316,10 +395,26 @@ class ScannerViewModel(
         _uiState.update { it.copy(keepScreenAwake = enabled) }
     }
 
+    fun setAutoConnectOnLaunch(enabled: Boolean) {
+        appPreferences?.autoConnectOnLaunch = enabled
+        _uiState.update { it.copy(autoConnectOnLaunch = enabled) }
+    }
+
     fun setAutoReconnect(enabled: Boolean) {
         appPreferences?.autoReconnect = enabled
         if (!enabled) cancelReconnect()
         _uiState.update { it.copy(autoReconnectEnabled = enabled) }
+    }
+
+    fun setAutoRecordCsvOnConnect(enabled: Boolean) {
+        appPreferences?.autoRecordCsvOnConnect = enabled
+        _uiState.update { it.copy(autoRecordCsvOnConnect = enabled) }
+    }
+
+    fun setPollingIntervalMs(intervalMs: Long) {
+        val clamped = intervalMs.coerceIn(100L, 1_000L)
+        appPreferences?.pollingIntervalMs = clamped
+        _uiState.update { it.copy(pollingIntervalMs = clamped) }
     }
 
     fun setHapticAlertsEnabled(enabled: Boolean) {
@@ -327,14 +422,55 @@ class ScannerViewModel(
         _uiState.update { it.copy(hapticAlertsEnabled = enabled) }
     }
 
+    fun toggleFavoriteDevice(address: String) {
+        val normalized = address.trim()
+        if (normalized.isEmpty()) return
+        val current = _uiState.value.favoriteDeviceAddresses
+        val updated = if (normalized in current) current - normalized else current + normalized
+        appPreferences?.favoriteDeviceAddresses = updated
+        _uiState.update { it.copy(favoriteDeviceAddresses = updated) }
+    }
+
     fun updateThresholds(thresholds: TelemetryThresholds) {
         appPreferences?.thresholds = thresholds
         _uiState.update { it.copy(thresholds = thresholds) }
     }
 
+    fun updateVehicleProfile(profile: VehicleProfile) {
+        derivedCalculator.updateProfile(profile)
+        val normalized = derivedCalculator.currentProfile()
+        appPreferences?.vehicleProfile = normalized
+        _uiState.update { it.copy(vehicleProfile = normalized) }
+    }
+
+    fun updateDisplayUnits(units: DisplayUnits) {
+        appPreferences?.displayUnits = units
+        val legacySystem = if (units.speed == SpeedUnit.MPH && units.temp == TempUnit.FAHRENHEIT) {
+            UnitSystem.IMPERIAL
+        } else {
+            UnitSystem.METRIC
+        }
+        _uiState.update {
+            it.copy(
+                displayUnits = units,
+                unitSystem = legacySystem
+            )
+        }
+    }
+
     fun setUnitSystem(unitSystem: UnitSystem) {
+        val updatedUnits = _uiState.value.displayUnits.copy(
+            speed = if (unitSystem == UnitSystem.IMPERIAL) SpeedUnit.MPH else SpeedUnit.KMH,
+            temp = if (unitSystem == UnitSystem.IMPERIAL) TempUnit.FAHRENHEIT else TempUnit.CELSIUS
+        )
         appPreferences?.unitSystem = unitSystem
-        _uiState.update { it.copy(unitSystem = unitSystem) }
+        appPreferences?.displayUnits = updatedUnits
+        _uiState.update {
+            it.copy(
+                unitSystem = unitSystem,
+                displayUnits = updatedUnits
+            )
+        }
     }
 
     fun setPreset(preset: CockpitPreset) {
@@ -393,7 +529,7 @@ class ScannerViewModel(
                         targetAddress = state.activeTargetAddress,
                         adapterInfo = state.adapterInfo,
                         supportedPids = state.supportedPids,
-                        unitSystemLabel = state.unitSystem.label,
+                        unitSystemLabel = state.displayUnits.summaryLabel,
                         rawConsoleLog = exportRawLogsText(),
                         dtcs = state.dtcs,
                         readiness = state.readinessStatus,
@@ -416,10 +552,11 @@ class ScannerViewModel(
         val state = _uiState.value
         val header = buildString {
             appendLine("OpenTorque v$appVersionName — ELM327 Raw Console Log")
+            appendLine("Vehicle: ${state.vehicleProfile.name} (${state.vehicleProfile.displacementLiters}L, ${state.vehicleProfile.vehicleMassKg.toInt()}kg)")
             appendLine("Target: ${state.activeTargetName}")
             appendLine("Adapter: ${state.adapterInfo ?: "Unknown"}")
             appendLine("Supported PIDs: ${state.supportedPids.size}")
-            append("Units: ${state.unitSystem.label}")
+            append("Units: ${state.displayUnits.summaryLabel}")
         }
         return logBuffer.formatExport(header = header)
     }
@@ -431,6 +568,8 @@ class ScannerViewModel(
 
     private fun clearChartBuffers(): TelemetryChartHistory {
         rpmBuffer.clear()
+        boostBuffer.clear()
+        afrBuffer.clear()
         speedBuffer.clear()
         coolantBuffer.clear()
         throttleBuffer.clear()
@@ -476,18 +615,23 @@ class ScannerViewModel(
                 }
                 return
             }
-            vmScope.launch {
-                val info = withContext(ioDispatcher) { logger.startTrip() }
-                appendLog(ElmLogDirection.INFO, "Started CSV trip log: ${info.fileName}")
-                _uiState.update {
-                    it.copy(
-                        isRecordingTrip = true,
-                        tripElapsedMs = 0L,
-                        tripSampleCount = 0,
-                        tripStatusMessage = "Recording ${info.fileName}",
-                        savedTrips = withContext(ioDispatcher) { logger.listTrips() }
-                    )
-                }
+            startTripRecordingInternal(logger)
+        }
+    }
+
+    private fun startTripRecordingInternal(logger: TripCsvLogger) {
+        if (logger.isRecording) return
+        vmScope.launch {
+            val info = withContext(ioDispatcher) { logger.startTrip() }
+            appendLog(ElmLogDirection.INFO, "Started CSV trip log: ${info.fileName}")
+            _uiState.update {
+                it.copy(
+                    isRecordingTrip = true,
+                    tripElapsedMs = 0L,
+                    tripSampleCount = 0,
+                    tripStatusMessage = "Recording ${info.fileName}",
+                    savedTrips = withContext(ioDispatcher) { logger.listTrips() }
+                )
             }
         }
     }
@@ -496,22 +640,27 @@ class ScannerViewModel(
         val logger = tripCsvLogger ?: return
         if (!logger.isRecording) return
         vmScope.launch {
-            val saved = withContext(ioDispatcher) {
-                logger.stopTrip() to logger.listTrips()
-            }
-            val finishedFile = saved.first
-            if (finishedFile != null) {
-                appendLog(ElmLogDirection.INFO, "Saved CSV trip log: ${finishedFile.fileName}")
-            }
-            _uiState.update {
-                it.copy(
-                    isRecordingTrip = false,
-                    tripElapsedMs = 0L,
-                    tripSampleCount = 0,
-                    savedTrips = saved.second,
-                    tripStatusMessage = finishedFile?.let { f -> "Saved ${f.fileName}" }
-                )
-            }
+            stopTripRecordingSuspend(logger)
+        }
+    }
+
+    private suspend fun stopTripRecordingSuspend(logger: TripCsvLogger) {
+        if (!logger.isRecording) return
+        val saved = withContext(ioDispatcher) {
+            logger.stopTrip() to logger.listTrips()
+        }
+        val finishedFile = saved.first
+        if (finishedFile != null) {
+            appendLog(ElmLogDirection.INFO, "Saved CSV trip log: ${finishedFile.fileName}")
+        }
+        _uiState.update {
+            it.copy(
+                isRecordingTrip = false,
+                tripElapsedMs = 0L,
+                tripSampleCount = 0,
+                savedTrips = saved.second,
+                tripStatusMessage = finishedFile?.let { f -> "Saved ${f.fileName}" }
+            )
         }
     }
 
@@ -539,6 +688,23 @@ class ScannerViewModel(
         }
     }
 
+    fun clearAllTrips() {
+        val logger = tripCsvLogger ?: return
+        vmScope.launch {
+            val deleted = withContext(ioDispatcher) { logger.clearAllTrips() }
+            val updated = withContext(ioDispatcher) { logger.listTrips() }
+            _uiState.update {
+                it.copy(
+                    isRecordingTrip = false,
+                    tripElapsedMs = 0L,
+                    tripSampleCount = 0,
+                    savedTrips = updated,
+                    tripStatusMessage = if (deleted > 0) "Cleared $deleted trip log(s)" else "No trip logs to clear"
+                )
+            }
+        }
+    }
+
     fun getTripShareUri(trip: TripFileInfo): Uri? {
         return runCatching { tripCsvLogger?.getShareUri(trip.file) }.getOrNull()
     }
@@ -560,24 +726,15 @@ class ScannerViewModel(
             is AdapterTarget.BleDevice -> "BLE: ${target.info.name} (${target.info.address})"
         }
         appendLog(ElmLogDirection.INFO, "Selected target: $label")
+        derivedCalculator.reset()
 
         _uiState.update {
-            it.copy(
+            clearTelemetryFields(it).copy(
                 selectedTarget = target,
                 connectionState = ConnectionState.DISCONNECTED,
                 connectionError = null,
                 adapterInfo = null,
                 supportedPids = emptySet(),
-                voltageV = null,
-                rpm = null,
-                speedKmh = null,
-                coolantTempC = null,
-                intakeTempC = null,
-                engineLoadPct = null,
-                throttlePct = null,
-                stftBank1Pct = null,
-                ltftBank1Pct = null,
-                mafGs = null,
                 peaks = TelemetryPeaks(),
                 chartHistory = clearChartBuffers(),
                 dtcs = emptyList(),
@@ -648,7 +805,7 @@ class ScannerViewModel(
         }
     }
 
-    // --- Connection Lifecycle & Auto-Reconnect ---
+    // --- Connection Lifecycle & Auto-Reconnect (Mutex-guarded) ---
 
     fun toggleConnection() {
         when (_uiState.value.connectionState) {
@@ -680,121 +837,124 @@ class ScannerViewModel(
             userInitiatedDisconnect = false
         }
 
-        if (_uiState.value.connectionState == ConnectionState.CONNECTING ||
-            _uiState.value.connectionState == ConnectionState.CONNECTED
-        ) {
-            return
-        }
-
-        val target = _uiState.value.selectedTarget
-        _uiState.update {
-            it.copy(
-                connectionState = ConnectionState.CONNECTING,
-                statusMessage = if (isReconnectAttempt) "Reconnecting…" else "Initializing ELM327…",
-                connectionError = if (isReconnectAttempt) it.connectionError else null,
-                dtcFeedbackMessage = if (isReconnectAttempt) it.dtcFeedbackMessage else null,
-                peaks = if (isReconnectAttempt) it.peaks else TelemetryPeaks(),
-                chartHistory = if (isReconnectAttempt) it.chartHistory else clearChartBuffers()
-            )
-        }
-        appendLog(ElmLogDirection.INFO, "Connecting to ${_uiState.value.activeTargetName}…")
-
         vmScope.launch {
-            val transport = try {
-                transportFactory(target, logCallback)
-            } catch (e: Exception) {
-                val message = e.message ?: "Unable to initialize transport."
-                appendLog(ElmLogDirection.ERROR, message)
+            connectionMutex.withLock {
+                if (_uiState.value.connectionState == ConnectionState.CONNECTING ||
+                    _uiState.value.connectionState == ConnectionState.CONNECTED
+                ) {
+                    return@withLock
+                }
+
+                val target = _uiState.value.selectedTarget
+                if (!isReconnectAttempt) {
+                    derivedCalculator.reset()
+                }
                 _uiState.update {
                     it.copy(
-                        connectionState = ConnectionState.ERROR,
-                        isReconnecting = false,
-                        statusMessage = "Connection failed",
-                        connectionError = message
+                        connectionState = ConnectionState.CONNECTING,
+                        statusMessage = if (isReconnectAttempt) "Reconnecting…" else "Initializing ELM327…",
+                        connectionError = if (isReconnectAttempt) it.connectionError else null,
+                        dtcFeedbackMessage = if (isReconnectAttempt) it.dtcFeedbackMessage else null,
+                        peaks = if (isReconnectAttempt) it.peaks else TelemetryPeaks(),
+                        chartHistory = if (isReconnectAttempt) it.chartHistory else clearChartBuffers(),
+                        derived = if (isReconnectAttempt) it.derived else DerivedTelemetrySnapshot()
                     )
                 }
-                return@launch
-            }
+                appendLog(ElmLogDirection.INFO, "Connecting to ${_uiState.value.activeTargetName}…")
 
-            val protocol = ElmProtocol(transport, onLog = logCallback)
-            activeTransport = transport
-            activeProtocol = protocol
-
-            try {
-                val (adapterBanner, discoveredPids, initialVoltage) = withContext(ioDispatcher) {
-                    transport.connect()
-                    val banner = if (transport.initializesOnConnect) {
-                        transport.adapterInfo ?: "ELM327"
-                    } else {
-                        val initResponses = protocol.initialize()
-                        initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
+                val transport = try {
+                    transportFactory(target, logCallback)
+                } catch (e: Exception) {
+                    val message = e.message ?: "Unable to initialize transport."
+                    appendLog(ElmLogDirection.ERROR, message)
+                    _uiState.update {
+                        it.copy(
+                            connectionState = ConnectionState.ERROR,
+                            isReconnecting = false,
+                            statusMessage = "Connection failed",
+                            connectionError = message
+                        )
                     }
-                    val pids = protocol.readSupportedPids()
-                    val voltage = protocol.readBatteryVoltage()
-                    Triple(banner, pids, voltage)
+                    return@withLock
                 }
 
-                persistTarget(target, adapterBanner)
-                resetAlertStates()
-                reconnectJob?.cancel()
-                reconnectJob = null
+                val protocol = ElmProtocol(transport, onLog = logCallback)
+                activeTransport = transport
+                activeProtocol = protocol
 
-                appendLog(
-                    ElmLogDirection.INFO,
-                    "Connected ($adapterBanner) • ${discoveredPids.size} Mode 01 PIDs discovered"
-                )
-                val initialHistory = if (initialVoltage != null) {
-                    TelemetryChartHistory(voltageV = voltageBuffer.push(initialVoltage.toFloat()))
-                } else {
-                    _uiState.value.chartHistory
-                }
-                _uiState.update {
-                    it.copy(
-                        connectionState = ConnectionState.CONNECTED,
-                        isReconnecting = false,
-                        reconnectAttempt = 0,
-                        reconnectDelayMs = 0L,
-                        statusMessage = it.activeTargetName,
-                        connectionError = null,
-                        adapterInfo = adapterBanner,
-                        supportedPids = discoveredPids,
-                        voltageV = initialVoltage,
-                        peaks = it.peaks.copy(voltageV = it.peaks.voltageV.record(initialVoltage)),
-                        chartHistory = initialHistory,
-                        mockHasFaults = mockTransport.hasStoredFaults
-                    )
-                }
-                startPolling(discoveredPids)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
                 try {
-                    withContext(ioDispatcher) { transport.disconnect() }
-                } catch (_: Exception) {
-                }
-                val message = e.message ?: "Connection failed"
-                appendLog(ElmLogDirection.ERROR, message)
-                _uiState.update {
-                    it.copy(
-                        connectionState = ConnectionState.ERROR,
-                        statusMessage = "Error",
-                        connectionError = message,
-                        adapterInfo = null,
-                        supportedPids = emptySet(),
-                        voltageV = null,
-                        rpm = null,
-                        speedKmh = null,
-                        coolantTempC = null,
-                        intakeTempC = null,
-                        engineLoadPct = null,
-                        throttlePct = null,
-                        stftBank1Pct = null,
-                        ltftBank1Pct = null,
-                        mafGs = null
+                    val (adapterBanner, discoveredPids, initialVoltage) = withContext(ioDispatcher) {
+                        transport.connect()
+                        val rawBanner = if (transport.initializesOnConnect) {
+                            transport.adapterInfo ?: "ELM327"
+                        } else {
+                            val initResponses = protocol.initialize()
+                            initResponses.firstOrNull().orEmpty()
+                        }
+                        val banner = ElmProtocol.sanitizeAdapterBanner(rawBanner, fallback = "ELM327")
+                        val pids = protocol.readSupportedPids()
+                        val voltage = protocol.readBatteryVoltage()
+                        Triple(banner, pids, voltage)
+                    }
+
+                    persistTarget(target, adapterBanner)
+                    resetAlertStates()
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+
+                    appendLog(
+                        ElmLogDirection.INFO,
+                        "Connected ($adapterBanner) • ${discoveredPids.size} Mode 01 PIDs discovered"
                     )
-                }
-                if (isReconnectAttempt && shouldAutoReconnect(e)) {
-                    scheduleReconnect(_uiState.value.reconnectAttempt + 1)
+                    val initialHistory = if (initialVoltage != null) {
+                        TelemetryChartHistory(voltageV = voltageBuffer.push(initialVoltage.toFloat()))
+                    } else {
+                        _uiState.value.chartHistory
+                    }
+                    _uiState.update {
+                        it.copy(
+                            connectionState = ConnectionState.CONNECTED,
+                            isReconnecting = false,
+                            reconnectAttempt = 0,
+                            reconnectDelayMs = 0L,
+                            statusMessage = it.activeTargetName,
+                            connectionError = null,
+                            adapterInfo = adapterBanner,
+                            supportedPids = discoveredPids,
+                            voltageV = initialVoltage,
+                            peaks = it.peaks.copy(voltageV = it.peaks.voltageV.record(initialVoltage)),
+                            chartHistory = initialHistory,
+                            mockHasFaults = mockTransport.hasStoredFaults
+                        )
+                    }
+
+                    val logger = tripCsvLogger
+                    if (_uiState.value.autoRecordCsvOnConnect && logger != null && !logger.isRecording) {
+                        startTripRecordingInternal(logger)
+                    }
+
+                    startPolling(discoveredPids)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    try {
+                        withContext(ioDispatcher) { transport.disconnect() }
+                    } catch (_: Exception) {
+                    }
+                    val message = e.message ?: "Connection failed"
+                    appendLog(ElmLogDirection.ERROR, message)
+                    _uiState.update {
+                        clearTelemetryFields(it).copy(
+                            connectionState = ConnectionState.ERROR,
+                            statusMessage = "Error",
+                            connectionError = message,
+                            adapterInfo = null,
+                            supportedPids = emptySet()
+                        )
+                    }
+                    if (isReconnectAttempt && shouldAutoReconnect(e)) {
+                        scheduleReconnect(_uiState.value.reconnectAttempt + 1)
+                    }
                 }
             }
         }
@@ -850,10 +1010,34 @@ class ScannerViewModel(
         pollingJob?.cancel()
         pollingJob = null
 
-        stopTripRecording()
-
-        val transportToClose = activeTransport
         vmScope.launch {
+            disconnectLockedInternal()
+        }
+    }
+
+    /**
+     * Flushes/stops active CSV logging, cleanly disconnects the active Bluetooth/Mock socket under
+     * [connectionMutex], and invokes [onFinished] on the main thread (used by Exit confirmation dialog).
+     */
+    fun disconnectAndPrepareForExit(onFinished: () -> Unit) {
+        userInitiatedDisconnect = true
+        cancelReconnect()
+        pollingJob?.cancel()
+        pollingJob = null
+
+        vmScope.launch {
+            try {
+                disconnectLockedInternal()
+            } finally {
+                onFinished()
+            }
+        }
+    }
+
+    private suspend fun disconnectLockedInternal() {
+        connectionMutex.withLock {
+            tripCsvLogger?.let { stopTripRecordingSuspend(it) }
+            val transportToClose = activeTransport
             try {
                 withContext(ioDispatcher) { transportToClose.disconnect() }
                 appendLog(ElmLogDirection.INFO, "Disconnected")
@@ -862,22 +1046,13 @@ class ScannerViewModel(
             } catch (_: Exception) {
             } finally {
                 resetAlertStates()
+                derivedCalculator.reset()
                 _uiState.update {
-                    it.copy(
+                    clearTelemetryFields(it).copy(
                         connectionState = ConnectionState.DISCONNECTED,
                         statusMessage = if (it.isMockTransport) "Mock ECU ready" else "Disconnected",
                         adapterInfo = null,
                         supportedPids = emptySet(),
-                        voltageV = null,
-                        rpm = null,
-                        speedKmh = null,
-                        coolantTempC = null,
-                        intakeTempC = null,
-                        engineLoadPct = null,
-                        throttlePct = null,
-                        stftBank1Pct = null,
-                        ltftBank1Pct = null,
-                        mafGs = null,
                         chartHistory = clearChartBuffers(),
                         isScanningDtcs = false,
                         isClearingDtcs = false,
@@ -888,6 +1063,26 @@ class ScannerViewModel(
             }
         }
     }
+
+    private fun clearTelemetryFields(state: ScannerUiState): ScannerUiState = state.copy(
+        voltageV = null,
+        rpm = null,
+        speedKmh = null,
+        coolantTempC = null,
+        intakeTempC = null,
+        engineLoadPct = null,
+        throttlePct = null,
+        stftBank1Pct = null,
+        ltftBank1Pct = null,
+        mafGs = null,
+        mapKpa = null,
+        timingAdvanceDeg = null,
+        o2B1S2VoltageV = null,
+        o2B1S2StftPct = null,
+        widebandLambda = null,
+        widebandVoltageV = null,
+        derived = DerivedTelemetrySnapshot()
+    )
 
     // --- DTC Scanning, Readiness & Mode 02 Freeze Frame ---
 
@@ -1061,11 +1256,20 @@ class ScannerViewModel(
                         val speed = if (PidDecoder.PID_VEHICLE_SPEED in discoveredPids) protocol.readSpeedKmh() else null
                         val coolant = if (PidDecoder.PID_COOLANT_TEMP in discoveredPids) protocol.readCoolantTempC() else null
                         val load = if (PidDecoder.PID_ENGINE_LOAD in discoveredPids) protocol.readEngineLoadPct() else null
+                        val mapKpa = if (PidDecoder.PID_INTAKE_MAP in discoveredPids) protocol.readIntakeMapKpa() else null
+                        val timing = if (PidDecoder.PID_TIMING_ADVANCE in discoveredPids) protocol.readTimingAdvanceDeg() else null
                         val throttle = if (PidDecoder.PID_THROTTLE_POS in discoveredPids) protocol.readThrottlePct() else null
                         val intake = if (PidDecoder.PID_INTAKE_AIR_TEMP in discoveredPids) protocol.readIntakeAirTempC() else null
                         val stft = if (PidDecoder.PID_STFT_BANK_1 in discoveredPids) protocol.readStftBank1Pct() else null
                         val ltft = if (PidDecoder.PID_LTFT_BANK_1 in discoveredPids) protocol.readLtftBank1Pct() else null
                         val maf = if (PidDecoder.PID_MAF_RATE in discoveredPids) protocol.readMafGramsPerSec() else null
+                        val o2B1S2 = if (PidDecoder.PID_O2_B1S2_NARROWBAND in discoveredPids) protocol.readO2B1S2() else null
+                        // Poll 0124 ONCE per loop and emit both lambda & voltage from the single response
+                        val wideband = if (PidDecoder.PID_O2_B1S1_WIDEBAND in discoveredPids) {
+                            protocol.readWidebandO2B1S1()
+                        } else {
+                            null
+                        }
 
                         PollSnapshot(
                             voltageV = voltage,
@@ -1073,11 +1277,15 @@ class ScannerViewModel(
                             speedKmh = speed,
                             coolantTempC = coolant,
                             engineLoadPct = load,
+                            mapKpa = mapKpa,
+                            timingAdvanceDeg = timing,
                             throttlePct = throttle,
                             intakeTempC = intake,
                             stftBank1Pct = stft,
                             ltftBank1Pct = ltft,
-                            mafGs = maf
+                            mafGs = maf,
+                            o2B1S2 = o2B1S2,
+                            wideband = wideband
                         )
                     }
 
@@ -1091,11 +1299,29 @@ class ScannerViewModel(
                         val nextSpeed = sample.speedKmh ?: state.speedKmh
                         val nextCoolant = sample.coolantTempC ?: state.coolantTempC
                         val nextLoad = sample.engineLoadPct ?: state.engineLoadPct
+                        val nextMap = sample.mapKpa ?: state.mapKpa
+                        val nextTiming = sample.timingAdvanceDeg ?: state.timingAdvanceDeg
                         val nextThrottle = sample.throttlePct ?: state.throttlePct
                         val nextIntake = sample.intakeTempC ?: state.intakeTempC
                         val nextStft = sample.stftBank1Pct ?: state.stftBank1Pct
                         val nextLtft = sample.ltftBank1Pct ?: state.ltftBank1Pct
                         val nextMaf = sample.mafGs ?: state.mafGs
+                        val nextO2B1S2V = sample.o2B1S2?.voltageV ?: state.o2B1S2VoltageV
+                        val nextO2B1S2Trim = sample.o2B1S2?.shortTermTrimPct ?: state.o2B1S2StftPct
+                        val nextLambda = sample.wideband?.equivalenceRatioLambda ?: state.widebandLambda
+                        val nextWidebandV = sample.wideband?.voltageV ?: state.widebandVoltageV
+
+                        val nextDerived = derivedCalculator.compute(
+                            TelemetryTickInput(
+                                rpm = nextRpm,
+                                speedKmh = nextSpeed,
+                                mapKpa = nextMap,
+                                intakeTempC = nextIntake,
+                                mafGs = nextMaf,
+                                engineLoadPct = nextLoad,
+                                widebandLambda = nextLambda
+                            )
+                        )
 
                         val cAlert = ThresholdEvaluator.evaluateCoolant(nextCoolant, state.thresholds)
                         val vAlert = ThresholdEvaluator.evaluateVoltage(nextVoltage, state.thresholds)
@@ -1120,6 +1346,8 @@ class ScannerViewModel(
                         } else {
                             TelemetryChartHistory(
                                 rpm = nextRpm?.let { rpmBuffer.push(it.toFloat()) } ?: rpmBuffer.snapshot(),
+                                boostBar = nextDerived.boostBar?.let { boostBuffer.push(it.toFloat()) } ?: boostBuffer.snapshot(),
+                                measuredAfr = nextDerived.measuredAfr?.let { afrBuffer.push(it.toFloat()) } ?: afrBuffer.snapshot(),
                                 speedKmh = nextSpeed?.let { speedBuffer.push(it.toFloat()) } ?: speedBuffer.snapshot(),
                                 coolantC = nextCoolant?.let { coolantBuffer.push(it.toFloat()) } ?: coolantBuffer.snapshot(),
                                 throttlePct = nextThrottle?.let { throttleBuffer.push(it.toFloat()) } ?: throttleBuffer.snapshot(),
@@ -1134,11 +1362,18 @@ class ScannerViewModel(
                             speedKmh = nextSpeed,
                             coolantTempC = nextCoolant,
                             engineLoadPct = nextLoad,
+                            mapKpa = nextMap,
+                            timingAdvanceDeg = nextTiming,
                             throttlePct = nextThrottle,
                             intakeTempC = nextIntake,
                             stftBank1Pct = nextStft,
                             ltftBank1Pct = nextLtft,
                             mafGs = nextMaf,
+                            o2B1S2VoltageV = nextO2B1S2V,
+                            o2B1S2StftPct = nextO2B1S2Trim,
+                            widebandLambda = nextLambda,
+                            widebandVoltageV = nextWidebandV,
+                            derived = nextDerived,
                             alertPulseToken = if (escalated && state.hapticAlertsEnabled) {
                                 state.alertPulseToken + 1L
                             } else {
@@ -1155,7 +1390,16 @@ class ScannerViewModel(
                                 intakeTempC = state.peaks.intakeTempC.record(nextIntake?.toDouble()),
                                 stftBank1Pct = state.peaks.stftBank1Pct.record(nextStft),
                                 ltftBank1Pct = state.peaks.ltftBank1Pct.record(nextLtft),
-                                mafGs = state.peaks.mafGs.record(nextMaf)
+                                mafGs = state.peaks.mafGs.record(nextMaf),
+                                mapKpa = state.peaks.mapKpa.record(nextMap?.toDouble()),
+                                boostBar = state.peaks.boostBar.record(nextDerived.boostBar),
+                                timingAdvanceDeg = state.peaks.timingAdvanceDeg.record(nextTiming),
+                                o2B1S2V = state.peaks.o2B1S2V.record(nextO2B1S2V),
+                                widebandLambda = state.peaks.widebandLambda.record(nextLambda),
+                                widebandVoltageV = state.peaks.widebandVoltageV.record(nextWidebandV),
+                                measuredAfr = state.peaks.measuredAfr.record(nextDerived.measuredAfr),
+                                volumetricEfficiencyPct = state.peaks.volumetricEfficiencyPct.record(nextDerived.volumetricEfficiencyPct),
+                                wheelPowerKw = state.peaks.wheelPowerKw.record(nextDerived.wheelPowerKw)
                             )
                         )
                     }
@@ -1178,7 +1422,21 @@ class ScannerViewModel(
                                     throttlePct = current.throttlePct,
                                     stftB1Pct = current.stftBank1Pct,
                                     ltftB1Pct = current.ltftBank1Pct,
-                                    mafGs = current.mafGs
+                                    mafGs = current.mafGs,
+                                    mapKpa = current.mapKpa,
+                                    timingAdvanceDeg = current.timingAdvanceDeg,
+                                    o2B1S2V = current.o2B1S2VoltageV,
+                                    o2B1S1Lambda = current.widebandLambda,
+                                    o2B1S1V = current.widebandVoltageV,
+                                    boostBar = current.derived.boostBar,
+                                    measuredAfr = current.derived.measuredAfr,
+                                    volumetricEfficiencyPct = current.derived.volumetricEfficiencyPct,
+                                    instantFuelEconomyLPer100Km = current.derived.instantFuelEconomyLPer100Km,
+                                    averageFuelEconomyLPer100Km = current.derived.averageFuelEconomyLPer100Km,
+                                    wheelPowerKw = current.derived.wheelPowerKw,
+                                    engineTorqueNm = current.derived.engineTorqueNm,
+                                    movingTimeMs = current.derived.movingTimeMs,
+                                    stationaryTimeMs = current.derived.stationaryTimeMs
                                 )
                             )
                         }
@@ -1210,7 +1468,7 @@ class ScannerViewModel(
                     }
                     break
                 }
-                delay(POLL_INTERVAL_MS.milliseconds)
+                delay(_uiState.value.pollingIntervalMs.milliseconds)
             }
         }
     }
@@ -1240,14 +1498,14 @@ class ScannerViewModel(
         val speedKmh: Int?,
         val coolantTempC: Int?,
         val engineLoadPct: Double?,
+        val mapKpa: Int?,
+        val timingAdvanceDeg: Double?,
         val throttlePct: Double?,
         val intakeTempC: Int?,
         val stftBank1Pct: Double?,
         val ltftBank1Pct: Double?,
-        val mafGs: Double?
+        val mafGs: Double?,
+        val o2B1S2: O2NarrowbandReading?,
+        val wideband: WidebandO2Reading?
     )
-
-    companion object {
-        private const val POLL_INTERVAL_MS = 260L
-    }
 }

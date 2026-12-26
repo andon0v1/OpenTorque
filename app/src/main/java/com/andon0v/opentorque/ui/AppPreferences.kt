@@ -2,8 +2,14 @@ package com.andon0v.opentorque.ui
 
 import android.content.Context
 import androidx.core.content.edit
+import com.andon0v.opentorque.obd.DisplayUnits
+import com.andon0v.opentorque.obd.FuelEconomyUnit
+import com.andon0v.opentorque.obd.PressureUnit
+import com.andon0v.opentorque.obd.SpeedUnit
 import com.andon0v.opentorque.obd.TelemetryThresholds
-import kotlin.math.roundToInt
+import com.andon0v.opentorque.obd.TempUnit
+import com.andon0v.opentorque.obd.VehicleProfile
+import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
 
 enum class UnitSystem(
     val label: String,
@@ -14,33 +20,91 @@ enum class UnitSystem(
     IMPERIAL("Imperial", "mph", "°F")
 }
 
+enum class PollingIntervalPreset(val label: String, val intervalMs: Long) {
+    FAST("Fast (100ms)", 100L),
+    BALANCED("Balanced (250ms)", 250L),
+    STABLE("Stable (500ms)", 500L);
+
+    companion object {
+        fun fromMs(ms: Long): PollingIntervalPreset =
+            entries.minByOrNull { kotlin.math.abs(it.intervalMs - ms) } ?: BALANCED
+    }
+}
+
 enum class GaugeId(val label: String) {
     RPM("Engine RPM"),
     SPEED("Speed"),
+    BOOST("Kompressor Boost"),
     COOLANT("Coolant Temp"),
-    CHART("Scrolling Chart"),
+    MEASURED_AFR("Measured AFR"),
+    INSTANT_ECONOMY("Instant Economy"),
+    AVG_ECONOMY("Avg Economy"),
     VOLTAGE("Battery Voltage"),
+    TIMING_ADVANCE("Timing Advance"),
+    INTAKE("Intake Air Temp"),
+    WIDEBAND_LAMBDA("Wideband λ"),
+    WIDEBAND_VOLTAGE("Wideband O2 V"),
+    O2_B1S2_VOLTAGE("O2 B1S2 V"),
     THROTTLE("Throttle"),
     LOAD("Engine Load"),
-    INTAKE("Intake Air Temp"),
     STFT("STFT Bank 1"),
     LTFT("LTFT Bank 1"),
-    MAF("MAF Air Flow")
+    MAF("MAF Air Flow"),
+    VE_PCT("Volumetric Eff."),
+    WHEEL_POWER("Power & Torque"),
+    TRIP_TIMERS("Trip Timers"),
+    CHART("Scrolling Chart")
 }
 
-enum class CockpitPreset(val label: String, val hiddenGauges: Set<GaugeId>) {
+enum class CockpitPreset(val label: String, val visibleGauges: Set<GaugeId>) {
     DRIVE(
         label = "Drive",
-        hiddenGauges = setOf(GaugeId.INTAKE, GaugeId.STFT, GaugeId.LTFT, GaugeId.MAF)
+        visibleGauges = setOf(
+            GaugeId.RPM,
+            GaugeId.SPEED,
+            GaugeId.BOOST,
+            GaugeId.COOLANT,
+            GaugeId.MEASURED_AFR,
+            GaugeId.INSTANT_ECONOMY,
+            GaugeId.VOLTAGE,
+            GaugeId.CHART
+        )
     ),
-    DIAGNOSTICS(
-        label = "Diagnostics",
-        hiddenGauges = emptySet()
+    KOMPRESSOR(
+        label = "Kompressor",
+        visibleGauges = setOf(
+            GaugeId.RPM,
+            GaugeId.BOOST,
+            GaugeId.TIMING_ADVANCE,
+            GaugeId.INTAKE,
+            GaugeId.WIDEBAND_LAMBDA,
+            GaugeId.WIDEBAND_VOLTAGE,
+            GaugeId.O2_B1S2_VOLTAGE,
+            GaugeId.THROTTLE,
+            GaugeId.LOAD,
+            GaugeId.STFT,
+            GaugeId.LTFT,
+            GaugeId.WHEEL_POWER,
+            GaugeId.CHART
+        )
     ),
     FUEL(
         label = "Fuel",
-        hiddenGauges = setOf(GaugeId.VOLTAGE, GaugeId.INTAKE)
-    )
+        visibleGauges = setOf(
+            GaugeId.SPEED,
+            GaugeId.INSTANT_ECONOMY,
+            GaugeId.AVG_ECONOMY,
+            GaugeId.MAF,
+            GaugeId.VE_PCT,
+            GaugeId.STFT,
+            GaugeId.LTFT,
+            GaugeId.TRIP_TIMERS,
+            GaugeId.MEASURED_AFR
+        )
+    );
+
+    val hiddenGauges: Set<GaugeId>
+        get() = GaugeId.entries.toSet() - visibleGauges
 }
 
 data class SavedAdapterConfig(
@@ -50,10 +114,13 @@ data class SavedAdapterConfig(
     val profileHint: String? = null
 )
 
+/**
+ * Compatibility delegate to pure-Kotlin [com.andon0v.opentorque.obd.UnitConverter].
+ */
 object UnitConverter {
-    fun kmhToMph(kmh: Int): Int = (kmh * 0.621371).roundToInt()
+    fun kmhToMph(kmh: Int): Int = ObdUnitConverter.kmhToMph(kmh)
 
-    fun celsiusToFahrenheit(tempC: Int): Int = (tempC * 9.0 / 5.0 + 32.0).roundToInt()
+    fun celsiusToFahrenheit(tempC: Int): Int = ObdUnitConverter.celsiusToFahrenheit(tempC)
 }
 
 class AppPreferences(context: Context) {
@@ -67,13 +134,30 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_KEEP_SCREEN_AWAKE, true)
         set(value) = prefs.edit { putBoolean(KEY_KEEP_SCREEN_AWAKE, value) }
 
+    var autoConnectOnLaunch: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_CONNECT_ON_LAUNCH, true)
+        set(value) = prefs.edit { putBoolean(KEY_AUTO_CONNECT_ON_LAUNCH, value) }
+
     var autoReconnect: Boolean
         get() = prefs.getBoolean(KEY_AUTO_RECONNECT, true)
         set(value) = prefs.edit { putBoolean(KEY_AUTO_RECONNECT, value) }
 
+    var autoRecordCsvOnConnect: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_RECORD_CSV, false)
+        set(value) = prefs.edit { putBoolean(KEY_AUTO_RECORD_CSV, value) }
+
+    var pollingIntervalMs: Long
+        get() = prefs.getLong(KEY_POLLING_INTERVAL_MS, PollingIntervalPreset.BALANCED.intervalMs)
+            .coerceIn(100L, 1_000L)
+        set(value) = prefs.edit { putLong(KEY_POLLING_INTERVAL_MS, value.coerceIn(100L, 1_000L)) }
+
     var hapticAlertsEnabled: Boolean
         get() = prefs.getBoolean(KEY_HAPTIC_ALERTS, true)
         set(value) = prefs.edit { putBoolean(KEY_HAPTIC_ALERTS, value) }
+
+    var favoriteDeviceAddresses: Set<String>
+        get() = prefs.getStringSet(KEY_FAVORITE_DEVICES, emptySet()).orEmpty().toSet()
+        set(value) = prefs.edit { putStringSet(KEY_FAVORITE_DEVICES, value.toSet()) }
 
     var unitSystem: UnitSystem
         get() {
@@ -82,15 +166,97 @@ class AppPreferences(context: Context) {
         }
         set(value) = prefs.edit { putString(KEY_UNIT_SYSTEM, value.name) }
 
+    var displayUnits: DisplayUnits
+        get() {
+            val fallbackImperial = unitSystem == UnitSystem.IMPERIAL
+            val speedDefault = if (fallbackImperial) SpeedUnit.MPH else SpeedUnit.KMH
+            val tempDefault = if (fallbackImperial) TempUnit.FAHRENHEIT else TempUnit.CELSIUS
+
+            val speed = prefs.getString(KEY_SPEED_UNIT, null)
+                ?.let { name -> SpeedUnit.entries.firstOrNull { it.name == name } }
+                ?: speedDefault
+            val temp = prefs.getString(KEY_TEMP_UNIT, null)
+                ?.let { name -> TempUnit.entries.firstOrNull { it.name == name } }
+                ?: tempDefault
+            val pressure = prefs.getString(KEY_PRESSURE_UNIT, null)
+                ?.let { name -> PressureUnit.entries.firstOrNull { it.name == name } }
+                ?: PressureUnit.BAR
+            val economy = prefs.getString(KEY_FUEL_ECONOMY_UNIT, null)
+                ?.let { name -> FuelEconomyUnit.entries.firstOrNull { it.name == name } }
+                ?: FuelEconomyUnit.L_PER_100KM
+
+            return DisplayUnits(
+                speed = speed,
+                temp = temp,
+                pressure = pressure,
+                fuelEconomy = economy
+            )
+        }
+        set(value) = prefs.edit {
+            putString(KEY_SPEED_UNIT, value.speed.name)
+            putString(KEY_TEMP_UNIT, value.temp.name)
+            putString(KEY_PRESSURE_UNIT, value.pressure.name)
+            putString(KEY_FUEL_ECONOMY_UNIT, value.fuelEconomy.name)
+            putString(
+                KEY_UNIT_SYSTEM,
+                if (value.speed == SpeedUnit.MPH && value.temp == TempUnit.FAHRENHEIT) {
+                    UnitSystem.IMPERIAL.name
+                } else {
+                    UnitSystem.METRIC.name
+                }
+            )
+        }
+
+    var vehicleProfile: VehicleProfile
+        get() = VehicleProfile(
+            name = prefs.getString(KEY_VEHICLE_NAME, VehicleProfile.DEFAULT_NAME)
+                ?.takeIf { it.isNotBlank() }
+                ?: VehicleProfile.DEFAULT_NAME,
+            displacementLiters = prefs.getFloat(
+                KEY_VEHICLE_DISPLACEMENT,
+                VehicleProfile.DEFAULT_DISPLACEMENT_LITERS.toFloat()
+            ).toDouble(),
+            vehicleMassKg = prefs.getFloat(
+                KEY_VEHICLE_MASS,
+                VehicleProfile.DEFAULT_MASS_KG.toFloat()
+            ).toDouble(),
+            stoichAfr = prefs.getFloat(
+                KEY_VEHICLE_STOICH_AFR,
+                VehicleProfile.DEFAULT_STOICH_AFR.toFloat()
+            ).toDouble(),
+            barometricKpa = prefs.getFloat(
+                KEY_VEHICLE_BARO_KPA,
+                VehicleProfile.DEFAULT_BAROMETRIC_KPA.toFloat()
+            ).toDouble(),
+            fuelDensityGramsPerLiter = prefs.getFloat(
+                KEY_VEHICLE_FUEL_DENSITY,
+                VehicleProfile.DEFAULT_FUEL_DENSITY_G_PER_L.toFloat()
+            ).toDouble()
+        )
+        set(value) = prefs.edit {
+            putString(KEY_VEHICLE_NAME, value.name)
+            putFloat(KEY_VEHICLE_DISPLACEMENT, value.displacementLiters.toFloat())
+            putFloat(KEY_VEHICLE_MASS, value.vehicleMassKg.toFloat())
+            putFloat(KEY_VEHICLE_STOICH_AFR, value.stoichAfr.toFloat())
+            putFloat(KEY_VEHICLE_BARO_KPA, value.barometricKpa.toFloat())
+            putFloat(KEY_VEHICLE_FUEL_DENSITY, value.fuelDensityGramsPerLiter.toFloat())
+        }
+
     var activePreset: CockpitPreset
         get() {
-            val saved = prefs.getString(KEY_ACTIVE_PRESET, CockpitPreset.DIAGNOSTICS.name)
-            return CockpitPreset.entries.firstOrNull { it.name == saved } ?: CockpitPreset.DIAGNOSTICS
+            val saved = prefs.getString(KEY_ACTIVE_PRESET, CockpitPreset.DRIVE.name)
+            return when (saved) {
+                "DIAGNOSTICS" -> CockpitPreset.KOMPRESSOR
+                else -> CockpitPreset.entries.firstOrNull { it.name == saved } ?: CockpitPreset.DRIVE
+            }
         }
         set(value) = prefs.edit { putString(KEY_ACTIVE_PRESET, value.name) }
 
     var hiddenGauges: Set<GaugeId>
         get() {
+            if (!prefs.contains(KEY_HIDDEN_GAUGES)) {
+                return activePreset.hiddenGauges
+            }
             val raw = prefs.getStringSet(KEY_HIDDEN_GAUGES, emptySet()).orEmpty()
             return raw.mapNotNull { name -> GaugeId.entries.firstOrNull { it.name == name } }.toSet()
         }
@@ -154,12 +320,27 @@ class AppPreferences(context: Context) {
         private const val PREFS_NAME = "opentorque_prefs"
         private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted"
         private const val KEY_KEEP_SCREEN_AWAKE = "keep_screen_awake"
+        private const val KEY_AUTO_CONNECT_ON_LAUNCH = "auto_connect_on_launch"
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
+        private const val KEY_AUTO_RECORD_CSV = "auto_record_csv_on_connect"
+        private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"
         private const val KEY_HAPTIC_ALERTS = "haptic_alerts"
+        private const val KEY_FAVORITE_DEVICES = "favorite_device_addresses"
         private const val KEY_UNIT_SYSTEM = "unit_system"
+        private const val KEY_SPEED_UNIT = "display_speed_unit"
+        private const val KEY_TEMP_UNIT = "display_temp_unit"
+        private const val KEY_PRESSURE_UNIT = "display_pressure_unit"
+        private const val KEY_FUEL_ECONOMY_UNIT = "display_fuel_economy_unit"
         private const val KEY_ACTIVE_PRESET = "active_preset"
         private const val KEY_HIDDEN_GAUGES = "hidden_gauges"
         private const val KEY_CUSTOM_PIDS_JSON = "custom_pids_json"
+
+        private const val KEY_VEHICLE_NAME = "vehicle_profile_name"
+        private const val KEY_VEHICLE_DISPLACEMENT = "vehicle_profile_displacement_l"
+        private const val KEY_VEHICLE_MASS = "vehicle_profile_mass_kg"
+        private const val KEY_VEHICLE_STOICH_AFR = "vehicle_profile_stoich_afr"
+        private const val KEY_VEHICLE_BARO_KPA = "vehicle_profile_baro_kpa"
+        private const val KEY_VEHICLE_FUEL_DENSITY = "vehicle_profile_fuel_density"
 
         private const val KEY_LAST_ADAPTER_TYPE = "last_adapter_type"
         private const val KEY_LAST_ADAPTER_NAME = "last_adapter_name"

@@ -3,6 +3,7 @@ package com.andon0v.opentorque.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -24,9 +26,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
@@ -34,12 +42,21 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.transport.BleDeviceInfo
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
@@ -58,13 +75,29 @@ import com.andon0v.opentorque.ui.theme.TextMuted
 import com.andon0v.opentorque.ui.theme.TextPrimary
 import com.andon0v.opentorque.ui.theme.TextSecondary
 
+private enum class DeviceFilterMode(val label: String) {
+    ALL("All"),
+    FAVORITES("Favorites ★"),
+    OBD_LIKELY("OBD Likely")
+}
+
+private data class FavoriteAdapterEntry(
+    val address: String,
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+    val target: AdapterTarget
+)
+
 @Composable
 fun ConnectionScreen(
     uiState: ScannerUiState,
     onSelectTarget: (AdapterTarget) -> Unit,
     onToggleConnection: () -> Unit,
     onCancelReconnect: () -> Unit,
+    onAutoConnectOnLaunchChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
+    onToggleFavoriteDevice: (String) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
@@ -72,6 +105,81 @@ fun ConnectionScreen(
     onToggleBleScan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var filterMode by rememberSaveable { mutableStateOf(DeviceFilterMode.ALL) }
+
+    val favorites = uiState.favoriteDeviceAddresses
+    val trimmedQuery = searchQuery.trim()
+
+    val pinnedFavorites = remember(uiState.pairedDevices, uiState.bleDevices, favorites, uiState.savedAdapter) {
+        if (favorites.isEmpty()) {
+            emptyList()
+        } else {
+            val pairedByAddr = uiState.pairedDevices.associateBy { it.address }
+            val bleByAddr = uiState.bleDevices.associateBy { it.address }
+            favorites.mapNotNull { addr ->
+                val spp = pairedByAddr[addr]
+                val ble = bleByAddr[addr]
+                when {
+                    spp != null -> FavoriteAdapterEntry(
+                        address = addr,
+                        title = spp.name,
+                        subtitle = spp.address,
+                        badge = "SPP ★",
+                        target = AdapterTarget.BluetoothDevice(spp)
+                    )
+                    ble != null -> FavoriteAdapterEntry(
+                        address = addr,
+                        title = ble.name,
+                        subtitle = "${ble.address} • ${ble.rssi} dBm",
+                        badge = "BLE ★",
+                        target = AdapterTarget.BleDevice(ble)
+                    )
+                    uiState.savedAdapter?.address == addr -> {
+                        val saved = uiState.savedAdapter
+                        val target = if (saved.type == "BLE") {
+                            AdapterTarget.BleDevice(BleDeviceInfo(saved.name, addr, 0))
+                        } else {
+                            AdapterTarget.BluetoothDevice(BluetoothDeviceInfo(saved.name, addr))
+                        }
+                        FavoriteAdapterEntry(
+                            address = addr,
+                            title = saved.name,
+                            subtitle = addr,
+                            badge = "${saved.type} ★",
+                            target = target
+                        )
+                    }
+                    else -> null
+                }
+            }.sortedBy { it.title.lowercase() }
+        }
+    }
+
+    val filteredBleDevices = remember(uiState.bleDevices, trimmedQuery, filterMode, favorites) {
+        uiState.bleDevices.filter { device ->
+            matchesSearchAndFilter(
+                name = device.name,
+                address = device.address,
+                query = trimmedQuery,
+                mode = filterMode,
+                isFavorite = device.address in favorites
+            )
+        }
+    }
+
+    val filteredPairedDevices = remember(uiState.pairedDevices, trimmedQuery, filterMode, favorites) {
+        uiState.pairedDevices.filter { device ->
+            matchesSearchAndFilter(
+                name = device.name,
+                address = device.address,
+                query = trimmedQuery,
+                mode = filterMode,
+                isFavorite = device.address in favorites
+            )
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -103,7 +211,7 @@ fun ConnectionScreen(
             }
         }
 
-        // Auto-reconnect toggle + saved last adapter info
+        // Auto-Connect on Startup + Auto-Reconnect toggles
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -111,38 +219,176 @@ fun ConnectionScreen(
                 colors = CardDefaults.cardColors(containerColor = CockpitSurface),
                 border = BorderStroke(1.dp, CockpitOutline)
             ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto-Connect on Startup",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            val savedText = uiState.savedAdapter?.let {
+                                "Saved: ${it.name} (${it.type})"
+                            } ?: "Connects automatically to last paired adapter"
+                            Text(
+                                text = savedText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = uiState.autoConnectOnLaunch,
+                            onCheckedChange = onAutoConnectOnLaunchChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CockpitBackground,
+                                checkedTrackColor = AccentCyan,
+                                uncheckedThumbColor = TextSecondary,
+                                uncheckedTrackColor = CockpitBackground
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = CockpitOutline,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto-Reconnect",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Retries 1s, 2s, 4s after unexpected drop",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = uiState.autoReconnectEnabled,
+                            onCheckedChange = onAutoReconnectChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CockpitBackground,
+                                checkedTrackColor = AccentCyan,
+                                uncheckedThumbColor = TextSecondary,
+                                uncheckedTrackColor = CockpitBackground
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pinned Favorite Adapters Section (shown at top whenever non-empty)
+        if (pinnedFavorites.isNotEmpty()) {
+            item {
+                Text(
+                    text = "FAVORITE ADAPTERS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AccentAmber,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
+            }
+
+            items(items = pinnedFavorites, key = { "fav_${it.address}" }) { entry ->
+                val isSelected = uiState.activeTargetAddress == entry.address
+                AdapterOptionCard(
+                    title = entry.title,
+                    subtitle = entry.subtitle,
+                    isSubtitleMonospace = true,
+                    isSelected = isSelected,
+                    isConnected = uiState.isConnected && isSelected,
+                    icon = AutomotiveIcons.Bluetooth,
+                    badgeLabel = entry.badge,
+                    isFavorite = true,
+                    onToggleFavorite = { onToggleFavoriteDevice(entry.address) },
+                    onClick = { onSelectTarget(entry.target) }
+                )
+            }
+        }
+
+        // Search filter input + filter chips
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = "Filter Bluetooth devices...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted
+                        )
+                    },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            TextButton(onClick = { searchQuery = "" }) {
+                                Text("Clear", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AccentCyan,
+                        unfocusedBorderColor = CockpitOutline,
+                        focusedContainerColor = CockpitSurface,
+                        unfocusedContainerColor = CockpitSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = AccentCyan
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Auto-Reconnect",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary
-                        )
-                        val savedText = uiState.savedAdapter?.let {
-                            "Last: ${it.name} (${it.type})"
-                        } ?: "Retries 1s, 2s, 4s on unexpected drop"
-                        Text(
-                            text = savedText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
+                    DeviceFilterMode.entries.forEach { mode ->
+                        val selected = filterMode == mode
+                        FilterChip(
+                            selected = selected,
+                            onClick = { filterMode = mode },
+                            label = {
+                                Text(mode.label, style = MaterialTheme.typography.labelMedium)
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CockpitSurfaceHigh,
+                                selectedLabelColor = if (mode == DeviceFilterMode.FAVORITES) AccentAmber else AccentCyan,
+                                containerColor = CockpitSurface,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = CockpitOutline,
+                                selectedBorderColor = if (mode == DeviceFilterMode.FAVORITES) {
+                                    AccentAmber.copy(alpha = 0.7f)
+                                } else {
+                                    AccentCyan.copy(alpha = 0.7f)
+                                }
+                            )
                         )
                     }
-                    Switch(
-                        checked = uiState.autoReconnectEnabled,
-                        onCheckedChange = onAutoReconnectChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = CockpitBackground,
-                            checkedTrackColor = AccentCyan,
-                            uncheckedThumbColor = TextSecondary,
-                            uncheckedTrackColor = CockpitBackground
-                        )
-                    )
                 }
             }
         }
@@ -158,8 +404,8 @@ fun ConnectionScreen(
 
         item {
             AdapterOptionCard(
-                title = "Mock ECU (Simulator)",
-                subtitle = "Built-in ELM327 v1.5 • Live PIDs, Readiness, Freeze Frame & DTCs",
+                title = "Mock ECU (W203 M271 Simulator)",
+                subtitle = "Built-in ELM327 • MAP/Boost, Wideband 0124, MAF, ATRV & DTCs",
                 isSelected = uiState.selectedTarget is AdapterTarget.MockEcu,
                 isConnected = uiState.isConnected && uiState.selectedTarget is AdapterTarget.MockEcu,
                 icon = AutomotiveIcons.Simulator,
@@ -227,8 +473,15 @@ fun ConnectionScreen(
                     onActionClick = onToggleBleScan
                 )
             }
+        } else if (filteredBleDevices.isEmpty()) {
+            item {
+                BluetoothNoticeCard(
+                    title = "No Matching BLE Devices",
+                    description = "Adjust the search box or filter chip above to view all ${uiState.bleDevices.size} scanned BLE device(s)."
+                )
+            }
         } else {
-            items(items = uiState.bleDevices, key = { "ble_${it.address}" }) { device ->
+            items(items = filteredBleDevices, key = { "ble_${it.address}" }) { device ->
                 val isSelected =
                     (uiState.selectedTarget as? AdapterTarget.BleDevice)?.info?.address == device.address
                 AdapterOptionCard(
@@ -239,6 +492,8 @@ fun ConnectionScreen(
                     isConnected = uiState.isConnected && isSelected,
                     icon = AutomotiveIcons.Bluetooth,
                     badgeLabel = if (looksLikeObdName(device.name)) "BLE • OBD" else "BLE",
+                    isFavorite = device.address in favorites,
+                    onToggleFavorite = { onToggleFavoriteDevice(device.address) },
                     onClick = { onSelectTarget(AdapterTarget.BleDevice(device)) }
                 )
             }
@@ -278,7 +533,7 @@ fun ConnectionScreen(
         when (uiState.bluetoothState) {
             BluetoothListState.NOT_LOADED -> item {
                 BluetoothNoticeCard(
-                    title = "Load Paired Adapters",
+                    title = "Load Bluetooth Adapters",
                     description = "Grant Bluetooth permissions to list paired ELM327 Classic adapters or scan BLE 4.0 dongles.",
                     actionLabel = "Grant Permissions & Load",
                     onActionClick = onRequestPermissions
@@ -322,8 +577,15 @@ fun ConnectionScreen(
                             onActionClick = onPairNewAdapter
                         )
                     }
+                } else if (filteredPairedDevices.isEmpty()) {
+                    item {
+                        BluetoothNoticeCard(
+                            title = "No Matching Paired Devices",
+                            description = "No paired adapters match the current search/filter (${uiState.pairedDevices.size} total paired)."
+                        )
+                    }
                 } else {
-                    items(items = uiState.pairedDevices, key = { "spp_${it.address}" }) { device ->
+                    items(items = filteredPairedDevices, key = { "spp_${it.address}" }) { device ->
                         val isSelected =
                             (uiState.selectedTarget as? AdapterTarget.BluetoothDevice)?.info?.address == device.address
                         AdapterOptionCard(
@@ -334,6 +596,8 @@ fun ConnectionScreen(
                             isConnected = uiState.isConnected && isSelected,
                             icon = AutomotiveIcons.Bluetooth,
                             badgeLabel = if (looksLikeObdName(device.name)) "SPP • OBD" else "SPP",
+                            isFavorite = device.address in favorites,
+                            onToggleFavorite = { onToggleFavoriteDevice(device.address) },
                             onClick = { onSelectTarget(AdapterTarget.BluetoothDevice(device)) }
                         )
                     }
@@ -478,7 +742,9 @@ private fun ActiveConnectionCard(
                     Text(
                         text = uiState.activeTargetName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     val address = uiState.activeTargetAddress
@@ -489,7 +755,9 @@ private fun ActiveConnectionCard(
                             else -> address
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -516,34 +784,53 @@ private fun ActiveConnectionCard(
             }
 
             if (uiState.isConnected) {
-                OutlinedButton(
-                    onClick = onToggleConnection,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCrimson),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
-                ) {
-                    Text("Disconnect", style = MaterialTheme.typography.labelLarge)
-                }
-            } else {
-                Button(
-                    onClick = onToggleConnection,
-                    enabled = !uiState.isBusyConnecting,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentCyan,
-                        contentColor = CockpitBackground,
-                        disabledContainerColor = CockpitSurfaceHigh,
-                        disabledContentColor = TextMuted
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CockpitBackground)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (uiState.isBusyConnecting) "Connecting…" else "Connect to ${uiState.activeTargetName}",
+                        text = "0100/0120 PIDs: ${uiState.supportedPids.size}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AccentEmerald
+                    )
+                    Text(
+                        text = "ATZ → ATSP0 Ready",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AccentCyan
+                    )
+                }
+            }
+
+            Button(
+                onClick = onToggleConnection,
+                enabled = !uiState.isBusyConnecting,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (uiState.isConnected) CockpitSurfaceHigh else AccentCyan,
+                    contentColor = if (uiState.isConnected) AccentCrimson else CockpitBackground,
+                    disabledContainerColor = CockpitOutline,
+                    disabledContentColor = TextMuted
+                ),
+                border = if (uiState.isConnected) BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.6f)) else null,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (uiState.isBusyConnecting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = AccentAmber
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Initializing ELM327…", style = MaterialTheme.typography.labelLarge)
+                } else {
+                    Text(
+                        text = if (uiState.isConnected) "Disconnect" else "Connect",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -558,7 +845,7 @@ private fun ErrorBannerCard(message: String) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = AccentCrimsonDim),
-        border = BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.45f))
+        border = BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier
@@ -573,7 +860,11 @@ private fun ErrorBannerCard(message: String) {
                 tint = AccentCrimson,
                 modifier = Modifier.size(20.dp)
             )
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary
+            )
         }
     }
 }
@@ -584,10 +875,12 @@ private fun AdapterOptionCard(
     subtitle: String,
     isSelected: Boolean,
     isConnected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
     isSubtitleMonospace: Boolean = false,
-    badgeLabel: String? = null
+    badgeLabel: String? = null,
+    isFavorite: Boolean? = null,
+    onToggleFavorite: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier
@@ -609,13 +902,13 @@ private fun AdapterOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isSelected) AccentCyanDim else CockpitSurfaceHigh),
                 contentAlignment = Alignment.Center
@@ -631,9 +924,16 @@ private fun AdapterOptionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     if (badgeLabel != null) {
                         Box(
                             modifier = Modifier
@@ -655,8 +955,23 @@ private fun AdapterOptionCard(
                     text = subtitle,
                     fontFamily = if (isSubtitleMonospace) FontFamily.Monospace else FontFamily.Default,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (isFavorite != null && onToggleFavorite != null) {
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Text(
+                        text = if (isFavorite) "★" else "☆",
+                        fontSize = 20.sp,
+                        color = if (isFavorite) AccentAmber else TextMuted
+                    )
+                }
             }
 
             RadioButton(
@@ -711,6 +1026,25 @@ private fun BluetoothNoticeCard(
                 }
             }
         }
+    }
+}
+
+private fun matchesSearchAndFilter(
+    name: String,
+    address: String,
+    query: String,
+    mode: DeviceFilterMode,
+    isFavorite: Boolean
+): Boolean {
+    if (query.isNotEmpty()) {
+        val matchesText = name.contains(query, ignoreCase = true) ||
+            address.contains(query, ignoreCase = true)
+        if (!matchesText) return false
+    }
+    return when (mode) {
+        DeviceFilterMode.ALL -> true
+        DeviceFilterMode.FAVORITES -> isFavorite
+        DeviceFilterMode.OBD_LIKELY -> looksLikeObdName(name)
     }
 }
 

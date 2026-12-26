@@ -3,8 +3,27 @@ package com.andon0v.opentorque.obd
 import java.util.Locale
 
 /**
+ * Decoded reading from Mode `0115` (O2 Bank 1 Sensor 2 Narrowband).
+ * Byte B short-term trim is `null` when the ECU reports `0xFF` (sensor not used in trim calculation).
+ */
+data class O2NarrowbandReading(
+    val voltageV: Double,
+    val shortTermTrimPct: Double? = null
+)
+
+/**
+ * Decoded dual reading from a single Mode `0124` (O2 Bank 1 Sensor 1 Wideband) 4-byte response.
+ * - [equivalenceRatioLambda]: `((256 * A + B) * 2.0) / 65536.0` (λ)
+ * - [voltageV]: `((256 * C + D) * 8.0) / 65536.0` (V)
+ */
+data class WidebandO2Reading(
+    val equivalenceRatioLambda: Double,
+    val voltageV: Double
+)
+
+/**
  * Pure Kotlin decoder for standard SAE J1979 Mode 01 PIDs, Mode 02 Freeze Frame PIDs,
- * `0100` supported-PID bitmasks, and ELM327 `ATRV` adapter voltage readings.
+ * `0100`/`0120` supported-PID bitmasks, and ELM327 `ATRV` adapter voltage readings.
  *
  * Zero Android framework dependencies.
  */
@@ -19,11 +38,16 @@ object PidDecoder {
     const val PID_COOLANT_TEMP = 0x05
     const val PID_STFT_BANK_1 = 0x06
     const val PID_LTFT_BANK_1 = 0x07
+    const val PID_INTAKE_MAP = 0x0B
     const val PID_ENGINE_RPM = 0x0C
     const val PID_VEHICLE_SPEED = 0x0D
+    const val PID_TIMING_ADVANCE = 0x0E
     const val PID_INTAKE_AIR_TEMP = 0x0F
     const val PID_MAF_RATE = 0x10
     const val PID_THROTTLE_POS = 0x11
+    const val PID_O2_B1S2_NARROWBAND = 0x15
+    const val PID_SUPPORTED_21_40 = 0x20
+    const val PID_O2_B1S1_WIDEBAND = 0x24
 
     val CORE_FALLBACK_PIDS: Set<Int> = setOf(
         PID_ENGINE_RPM,
@@ -36,11 +60,15 @@ object PidDecoder {
         PID_VEHICLE_SPEED,
         PID_COOLANT_TEMP,
         PID_ENGINE_LOAD,
+        PID_INTAKE_MAP,
+        PID_TIMING_ADVANCE,
         PID_THROTTLE_POS,
         PID_INTAKE_AIR_TEMP,
         PID_STFT_BANK_1,
         PID_LTFT_BANK_1,
-        PID_MAF_RATE
+        PID_MAF_RATE,
+        PID_O2_B1S2_NARROWBAND,
+        PID_O2_B1S1_WIDEBAND
     )
 
     private val NON_HEX_DATA_TOKENS = listOf(
@@ -56,8 +84,8 @@ object PidDecoder {
     private val VOLTAGE_REGEX = Regex("""(\d+(?:\.\d+)?)\s*V?""", RegexOption.IGNORE_CASE)
 
     /**
-     * Parses a 32-bit supported-PID bitmask from `0100` (e.g., `41 00 BE 3F A8 13`).
-     * Supports arbitrary [basePid] (`0x00`, `0x20`, `0x40`, ...) for future expansion.
+     * Parses a 32-bit supported-PID bitmask from `0100` (`41 00 BE 3F A8 13`) or `0120` (`41 20 ...`).
+     * Supports arbitrary [basePid] (`0x00`, `0x20`, `0x40`, ...).
      *
      * Returns an empty set if the response is missing, malformed, or `NO DATA`.
      */
@@ -123,6 +151,13 @@ object PidDecoder {
         return fuelTrimFromByte(bytes[0])
     }
 
+    /** Intake Manifold Absolute Pressure (`010B`): `A` kPa */
+    fun decodeIntakeMapKpa(rawResponse: String): Int? {
+        val bytes = extractPidBytes(rawResponse, SERVICE_CURRENT_DATA_RESPONSE, PID_INTAKE_MAP, 1)
+            ?: return null
+        return bytes[0]
+    }
+
     /** Engine RPM (`010C`): `((A * 256) + B) / 4.0` rpm */
     fun decodeRpm(rawResponse: String): Double? {
         val bytes = extractPidBytes(rawResponse, SERVICE_CURRENT_DATA_RESPONSE, PID_ENGINE_RPM, 2)
@@ -135,6 +170,13 @@ object PidDecoder {
         val bytes = extractPidBytes(rawResponse, SERVICE_CURRENT_DATA_RESPONSE, PID_VEHICLE_SPEED, 1)
             ?: return null
         return bytes[0]
+    }
+
+    /** Timing Advance (`010E`): `(A / 2.0) - 64.0` ° before TDC */
+    fun decodeTimingAdvanceDeg(rawResponse: String): Double? {
+        val bytes = extractPidBytes(rawResponse, SERVICE_CURRENT_DATA_RESPONSE, PID_TIMING_ADVANCE, 1)
+            ?: return null
+        return timingAdvanceFromByte(bytes[0])
     }
 
     /** Intake Air Temperature (`010F`): `A - 40` °C */
@@ -158,6 +200,57 @@ object PidDecoder {
         return percentFromByte(bytes[0])
     }
 
+    /**
+     * O2 Bank 1 Sensor 2 Narrowband (`0115`):
+     * - Voltage: `A / 200.0` V
+     * - Optional short-term fuel trim from byte B when `B != 0xFF`: `(B - 128) * 100.0 / 128.0` %
+     */
+    fun decodeO2B1S2(rawResponse: String): O2NarrowbandReading? {
+        val twoBytes = extractPidBytes(
+            rawResponse,
+            SERVICE_CURRENT_DATA_RESPONSE,
+            PID_O2_B1S2_NARROWBAND,
+            2
+        )
+        if (twoBytes != null) {
+            val voltage = (twoBytes[0] and 0xFF) / 200.0
+            val trim = if ((twoBytes[1] and 0xFF) == 0xFF) null else fuelTrimFromByte(twoBytes[1])
+            return O2NarrowbandReading(voltageV = voltage, shortTermTrimPct = trim)
+        }
+        val oneByte = extractPidBytes(
+            rawResponse,
+            SERVICE_CURRENT_DATA_RESPONSE,
+            PID_O2_B1S2_NARROWBAND,
+            1
+        ) ?: return null
+        return O2NarrowbandReading(voltageV = (oneByte[0] and 0xFF) / 200.0, shortTermTrimPct = null)
+    }
+
+    /** Convenience voltage-only decoder for O2 Bank 1 Sensor 2 (`0115`). */
+    fun decodeO2B1S2Voltage(rawResponse: String): Double? = decodeO2B1S2(rawResponse)?.voltageV
+
+    /**
+     * O2 Bank 1 Sensor 1 Wideband (`0124`) — 4 data bytes (`A B C D`):
+     * - Equivalence ratio (λ): `((256 * A + B) * 2.0) / 65536.0`
+     * - Voltage (V): `((256 * C + D) * 8.0) / 65536.0`
+     */
+    fun decodeWidebandO2B1S1(rawResponse: String): WidebandO2Reading? {
+        val bytes = extractPidBytes(
+            rawResponse,
+            SERVICE_CURRENT_DATA_RESPONSE,
+            PID_O2_B1S1_WIDEBAND,
+            4
+        ) ?: return null
+        val ab = ((bytes[0] and 0xFF) * 256) + (bytes[1] and 0xFF)
+        val cd = ((bytes[2] and 0xFF) * 256) + (bytes[3] and 0xFF)
+        val lambda = (ab * 2.0) / 65536.0
+        val voltage = (cd * 8.0) / 65536.0
+        return WidebandO2Reading(
+            equivalenceRatioLambda = lambda,
+            voltageV = voltage
+        )
+    }
+
     // --- Pure shared SAE J1979 conversion math (used by Mode 01 & Mode 02) ---
 
     internal fun percentFromByte(a: Int): Double = (a and 0xFF) * 100.0 / 255.0
@@ -165,6 +258,8 @@ object PidDecoder {
     internal fun tempFromByte(a: Int): Int = (a and 0xFF) - 40
 
     internal fun fuelTrimFromByte(a: Int): Double = ((a and 0xFF) - 128) * 100.0 / 128.0
+
+    internal fun timingAdvanceFromByte(a: Int): Double = ((a and 0xFF) / 2.0) - 64.0
 
     internal fun rpmFromBytes(a: Int, b: Int): Double = (((a and 0xFF) * 256) + (b and 0xFF)) / 4.0
 
@@ -180,6 +275,15 @@ object PidDecoder {
 
     fun formatVoltage(value: Double?): String =
         value?.let { "%.1f".format(Locale.US, it) } ?: "—"
+
+    fun formatPrecisionVoltage(value: Double?): String =
+        value?.let { "%.2f".format(Locale.US, it) } ?: "—"
+
+    fun formatLambda(value: Double?): String =
+        value?.let { "%.3f".format(Locale.US, it) } ?: "—"
+
+    fun formatTiming(value: Double?): String =
+        value?.let { "%+.1f".format(Locale.US, it) } ?: "—"
 
     fun formatMaf(value: Double?): String =
         value?.let { "%.2f".format(Locale.US, it) } ?: "—"
@@ -251,7 +355,7 @@ object PidDecoder {
             .replace("\r\n", "\n")
             .replace('\r', '\n')
             .lineSequence()
-            .map { it.trim().uppercase(Locale.US) }
+            .map { line -> line.replace(NON_PRINTABLE_ASCII_REGEX, "").trim().uppercase(Locale.US) }
             .filter { it.isNotEmpty() && !it.startsWith("SEARCHING") }
             .toList()
     }
@@ -267,4 +371,6 @@ object PidDecoder {
             ch in '0'..'9' || ch in 'A'..'F'
         }
     }
+
+    private val NON_PRINTABLE_ASCII_REGEX = Regex("[^\\x20-\\x7E]")
 }

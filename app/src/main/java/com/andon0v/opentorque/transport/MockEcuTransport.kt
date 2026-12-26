@@ -123,17 +123,22 @@ class MockEcuTransport(
             }
 
             normalized == "ATRV" -> {
-                val voltage = (13.9 + sin(phase * 0.4) * 0.35).coerceIn(13.4, 14.5)
+                val voltage = (13.2 + sin(phase * 0.4) * 0.25).coerceIn(12.8, 14.1)
                 "%.1fV".format(Locale.US, voltage)
             }
+
+            normalized == "ATI" -> "ELM327 v2.1"
 
             normalized.startsWith("ATSP") && normalized.length == 5 -> {
                 protocol = normalized.substring(4)
                 "OK"
             }
 
-            // Supported PIDs bitmask 01-20: BE 3F A8 13
+            // Supported PIDs bitmask 01-20: BE 3F A8 13 (bit 0 = 1 indicates 0120 supported)
             normalized == "0100" -> formatBytes(0x41, 0x00, 0xBE, 0x3F, 0xA8, 0x13)
+
+            // Supported PIDs bitmask 21-40: 90 05 A0 10 (includes PID 0x24 Wideband O2 B1S1)
+            normalized == "0120" -> formatBytes(0x41, 0x20, 0x90, 0x05, 0xA0, 0x10)
 
             // Mode 0101 Readiness Monitors (Spark ignition; MIL ON + DTC count when stored faults exist)
             normalized == "0101" -> {
@@ -175,6 +180,12 @@ class MockEcuTransport(
                 formatBytes(0x41, 0x07, a)
             }
 
+            // Intake Manifold Absolute Pressure (kPa): 41 kPa idle -> ~155 kPa Kompressor boost
+            normalized == "010B" -> {
+                val mapKpa = (41.0 + currentWave() * 114.0).roundToInt().coerceIn(28, 185)
+                formatBytes(0x41, 0x0B, mapKpa)
+            }
+
             // Engine RPM
             normalized == "010C" -> {
                 advanceTelemetry()
@@ -188,15 +199,22 @@ class MockEcuTransport(
                 formatBytes(0x41, 0x0D, currentSpeedKmh().coerceIn(0, 0xFF))
             }
 
+            // Timing Advance (°): 5.0° idle -> climbs under cruise/load
+            normalized == "010E" -> {
+                val timingDeg = (5.0 + currentWave() * 22.0).coerceIn(-10.0, 42.0)
+                val a = ((timingDeg + 64.0) * 2.0).roundToInt().coerceIn(0, 0xFF)
+                formatBytes(0x41, 0x0E, a)
+            }
+
             // Intake Air Temp (°C)
             normalized == "010F" -> {
                 val intakeC = (24.0 + sin(phase * 0.25) * 4.0).roundToInt()
                 formatBytes(0x41, 0x0F, (intakeC + 40).coerceIn(0, 0xFF))
             }
 
-            // MAF Air Flow Rate (g/s)
+            // MAF Air Flow Rate (g/s): 3.50 g/s idle -> scales up under Kompressor load
             normalized == "0110" -> {
-                val mafGs = (2.8 + currentWave() * 34.0 + sin(phase * 3.1) * 0.8).coerceIn(1.8, 120.0)
+                val mafGs = (3.50 + currentWave() * 38.0 + sin(phase * 3.1) * 0.6).coerceIn(2.5, 130.0)
                 val raw = (mafGs * 100.0).roundToInt().coerceIn(0, 0xFFFF)
                 formatBytes(0x41, 0x10, (raw shr 8) and 0xFF, raw and 0xFF)
             }
@@ -206,6 +224,30 @@ class MockEcuTransport(
                 val throttlePct = (11.0 + currentWave() * 54.0).coerceIn(0.0, 100.0)
                 val a = (throttlePct * 255.0 / 100.0).roundToInt().coerceIn(0, 0xFF)
                 formatBytes(0x41, 0x11, a)
+            }
+
+            // O2 Bank 1 Sensor 2 Narrowband Voltage (~0.74 V post-cat, B=0xFF unused trim)
+            normalized == "0115" -> {
+                val voltage = (0.74 + sin(phase * 1.4) * 0.04).coerceIn(0.10, 0.92)
+                val a = (voltage * 200.0).roundToInt().coerceIn(0, 0xFF)
+                formatBytes(0x41, 0x15, a, 0xFF)
+            }
+
+            // O2 Bank 1 Sensor 1 Wideband (1.0033 λ & 4.01 V at idle, richens slightly under boost)
+            normalized == "0124" -> {
+                val wave = currentWave()
+                val lambda = (1.0033 - wave * 0.08 + sin(phase * 1.1) * 0.005).coerceIn(0.82, 1.12)
+                val voltage = (4.0133 - wave * 0.22 + sin(phase * 1.1) * 0.02).coerceIn(1.50, 4.90)
+                val ab = (lambda * 65536.0 / 2.0).roundToInt().coerceIn(0, 0xFFFF)
+                val cd = (voltage * 65536.0 / 8.0).roundToInt().coerceIn(0, 0xFFFF)
+                formatBytes(
+                    0x41,
+                    0x24,
+                    (ab shr 8) and 0xFF,
+                    ab and 0xFF,
+                    (cd shr 8) and 0xFF,
+                    cd and 0xFF
+                )
             }
 
             // Mode 03 Stored DTCs

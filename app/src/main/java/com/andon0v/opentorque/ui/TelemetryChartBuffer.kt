@@ -39,6 +39,8 @@ class TelemetryRingBuffer(
 
 enum class ChartMetric(val label: String, val unitMetric: String, val unitImperial: String) {
     RPM("RPM", "rpm", "rpm"),
+    BOOST("Boost", "bar", "psi"),
+    AFR("AFR", ":1", ":1"),
     SPEED("Speed", "km/h", "mph"),
     COOLANT("Coolant", "°C", "°F"),
     THROTTLE("Throttle", "%", "%"),
@@ -48,6 +50,8 @@ enum class ChartMetric(val label: String, val unitMetric: String, val unitImperi
 
 data class TelemetryChartHistory(
     val rpm: List<Float> = emptyList(),
+    val boostBar: List<Float> = emptyList(),
+    val measuredAfr: List<Float> = emptyList(),
     val speedKmh: List<Float> = emptyList(),
     val coolantC: List<Float> = emptyList(),
     val throttlePct: List<Float> = emptyList(),

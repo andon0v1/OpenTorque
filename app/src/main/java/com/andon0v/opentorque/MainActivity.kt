@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private val appVersionName: String by lazy {
         runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull() ?: "1.0"
+        }.getOrNull() ?: "0.7.0"
     }
 
     private val viewModel: ScannerViewModel by viewModels {
@@ -142,6 +142,11 @@ class MainActivity : ComponentActivity() {
             refreshPairedDevices(requestIfMissing = false)
         }
 
+        viewModel.attemptStartupAutoConnectIfEligible(
+            hasConnectPermission = BluetoothPermissions.hasConnectPermission(this),
+            isBluetoothEnabled = BluetoothStateHelper.isBluetoothEnabled(this)
+        )
+
         setContent {
             val uiState by viewModel.uiState.collectAsState()
             OpenTorqueTheme {
@@ -150,7 +155,11 @@ class MainActivity : ComponentActivity() {
                     appVersionName = appVersionName,
                     onToggleConnection = ::handleToggleConnection,
                     onCancelReconnect = viewModel::cancelReconnect,
+                    onAutoConnectOnLaunchChange = viewModel::setAutoConnectOnLaunch,
                     onAutoReconnectChange = viewModel::setAutoReconnect,
+                    onAutoRecordCsvChange = viewModel::setAutoRecordCsvOnConnect,
+                    onPollingIntervalChange = viewModel::setPollingIntervalMs,
+                    onToggleFavoriteDevice = viewModel::toggleFavoriteDevice,
                     onSelectTarget = viewModel::selectTarget,
                     onRefreshDevices = { refreshPairedDevices(requestIfMissing = true) },
                     onRequestPermissions = {
@@ -163,6 +172,8 @@ class MainActivity : ComponentActivity() {
                     onSelectPreset = viewModel::setPreset,
                     onToggleGaugeVisibility = viewModel::toggleGaugeVisibility,
                     onNightHudChange = viewModel::setNightHudEnabled,
+                    onUpdateVehicleProfile = viewModel::updateVehicleProfile,
+                    onUpdateDisplayUnits = viewModel::updateDisplayUnits,
                     onUpdateThresholds = viewModel::updateThresholds,
                     onHapticAlertsChange = viewModel::setHapticAlertsEnabled,
                     onScanDtcs = viewModel::scanDtcs,
@@ -174,14 +185,20 @@ class MainActivity : ComponentActivity() {
                     onToggleTripRecording = viewModel::toggleTripRecording,
                     onRefreshSavedTrips = viewModel::refreshSavedTrips,
                     onDeleteTrip = viewModel::deleteTrip,
+                    onClearAllTrips = viewModel::clearAllTrips,
                     onGetTripShareUri = viewModel::getTripShareUri,
                     onAcceptDisclaimer = viewModel::acceptDisclaimer,
                     onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
-                    onUnitSystemChange = viewModel::setUnitSystem,
                     onExportCustomPidsJson = viewModel::exportCustomPidsJson,
                     onImportCustomPidsJson = viewModel::importCustomPidsJson,
                     onExportRawLogs = viewModel::exportRawLogsText,
-                    onClearRawLogs = viewModel::clearRawLogs
+                    onClearRawLogs = viewModel::clearRawLogs,
+                    onDisconnectAndExit = {
+                        bleScanner.stopScan()
+                        viewModel.disconnectAndPrepareForExit {
+                            finishAndRemoveTask()
+                        }
+                    }
                 )
             }
         }

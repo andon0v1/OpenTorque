@@ -94,6 +94,7 @@ class BluetoothClassicTransport(
 
             var openedSocket: BluetoothSocket? = null
             try {
+                awaitSocketCooldown()
                 onLog?.invoke(ElmLogDirection.INFO, "Opening RFCOMM SPP socket to $deviceAddress")
                 openedSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 openedSocket.connect()
@@ -103,13 +104,23 @@ class BluetoothClassicTransport(
                 outputStream = openedSocket.outputStream
                 isConnected = true
 
-                // Drain any stale buffered bytes left by the adapter before initializing.
+                // Drain any stale buffered bytes left by the adapter (e.g. V-LINK rapid reconnect).
+                drainInputBuffer(openedSocket.inputStream)
+                delay(PRE_HANDSHAKE_DRAIN_MS.milliseconds)
                 drainInputBuffer(openedSocket.inputStream)
 
                 val initResponses = ElmProtocol.INIT_COMMANDS.map { command ->
-                    sendCommandLocked(command, logTraffic = true)
+                    val resp = sendCommandLocked(command, logTraffic = true, timeoutMs = commandTimeoutMs)
+                    if (command == "ATZ") {
+                        delay(ElmProtocol.ATZ_SETTLE_DELAY_MS.milliseconds)
+                        drainInputBuffer(openedSocket.inputStream)
+                    }
+                    resp
                 }
-                adapterInfo = initResponses.firstOrNull()?.ifBlank { "ELM327" } ?: "ELM327"
+                adapterInfo = ElmProtocol.sanitizeAdapterBanner(
+                    raw = initResponses.firstOrNull().orEmpty(),
+                    fallback = "ELM327"
+                )
                 onLog?.invoke(ElmLogDirection.INFO, "Initialized adapter: $adapterInfo")
             } catch (e: Exception) {
                 closeResourcesLocked(fallbackSocket = openedSocket)
@@ -126,7 +137,13 @@ class BluetoothClassicTransport(
 
     override suspend fun sendCommand(command: String): String = withContext(ioDispatcher) {
         commandMutex.withLock {
-            sendCommandLocked(command, logTraffic = false)
+            sendCommandLocked(command, logTraffic = false, timeoutMs = commandTimeoutMs)
+        }
+    }
+
+    override suspend fun sendCommand(command: String, timeoutMs: Long): String = withContext(ioDispatcher) {
+        commandMutex.withLock {
+            sendCommandLocked(command, logTraffic = false, timeoutMs = timeoutMs.coerceAtLeast(500L))
         }
     }
 
@@ -141,7 +158,8 @@ class BluetoothClassicTransport(
 
     private suspend fun sendCommandLocked(
         command: String,
-        logTraffic: Boolean
+        logTraffic: Boolean,
+        timeoutMs: Long
     ): String = withContext(ioDispatcher) {
         val input = inputStream
         val output = outputStream
@@ -168,7 +186,7 @@ class BluetoothClassicTransport(
         }
 
         val raw = try {
-            readUntilPrompt(input, trimmedCommand, commandTimeoutMs)
+            readUntilPrompt(input, trimmedCommand, timeoutMs)
         } catch (e: Exception) {
             if (logTraffic) onLog?.invoke(ElmLogDirection.ERROR, e.message ?: "Read failed for '$trimmedCommand'")
             throw e
@@ -240,7 +258,19 @@ class BluetoothClassicTransport(
         }
     }
 
+    private suspend fun awaitSocketCooldown() {
+        val lastClosed = lastClosedMonotonicMs
+        if (lastClosed <= 0L) return
+        val elapsedMs = (System.nanoTime() / NANOS_PER_MS) - lastClosed
+        val remainingMs = ElmProtocol.SOCKET_COOLDOWN_MS - elapsedMs
+        if (remainingMs > 0L) {
+            onLog?.invoke(ElmLogDirection.INFO, "Waiting ${remainingMs}ms RFCOMM cooldown before reconnect")
+            delay(remainingMs.milliseconds)
+        }
+    }
+
     private fun closeResourcesLocked(fallbackSocket: BluetoothSocket? = null) {
+        val hadOpenSocket = socket != null || fallbackSocket != null || isConnected
         isConnected = false
         adapterInfo = null
 
@@ -265,13 +295,21 @@ class BluetoothClassicTransport(
         } finally {
             socket = null
         }
+
+        if (hadOpenSocket) {
+            lastClosedMonotonicMs = System.nanoTime() / NANOS_PER_MS
+        }
     }
 
     companion object {
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         const val DEFAULT_COMMAND_TIMEOUT_MS = 4_000L
+        private const val PRE_HANDSHAKE_DRAIN_MS = 80L
         private const val READ_BUFFER_SIZE = 256
         private const val POLL_SLEEP_MS = 10L
         private const val NANOS_PER_MS = 1_000_000L
+
+        @Volatile
+        private var lastClosedMonotonicMs: Long = 0L
     }
 }

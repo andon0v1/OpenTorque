@@ -41,15 +41,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.andon0v.opentorque.obd.AlertLevel
+import com.andon0v.opentorque.obd.DisplayUnits
+import com.andon0v.opentorque.obd.PressureUnit
 import com.andon0v.opentorque.obd.TelemetryThresholds
 import com.andon0v.opentorque.obd.ThresholdEvaluator
+import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
 import com.andon0v.opentorque.ui.ChartMetric
 import com.andon0v.opentorque.ui.TelemetryChartHistory
-import com.andon0v.opentorque.ui.UnitConverter
-import com.andon0v.opentorque.ui.UnitSystem
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCyan
+import com.andon0v.opentorque.ui.theme.AccentEmerald
 import com.andon0v.opentorque.ui.theme.CockpitBackground
 import com.andon0v.opentorque.ui.theme.CockpitOutline
 import com.andon0v.opentorque.ui.theme.CockpitSurface
@@ -63,23 +65,26 @@ import kotlin.math.roundToInt
 @Composable
 fun TelemetryChartCard(
     history: TelemetryChartHistory,
-    unitSystem: UnitSystem,
+    displayUnits: DisplayUnits,
     isPaused: Boolean,
     onTogglePause: () -> Unit,
     modifier: Modifier = Modifier,
     thresholds: TelemetryThresholds = TelemetryThresholds()
 ) {
     var selectedMetric by remember { mutableStateOf(ChartMetric.RPM) }
-    val isImperial = unitSystem == UnitSystem.IMPERIAL
 
-    val series: List<Float> = remember(history, selectedMetric, isImperial) {
+    val series: List<Float> = remember(history, selectedMetric, displayUnits) {
         when (selectedMetric) {
             ChartMetric.RPM -> history.rpm
+            ChartMetric.BOOST -> history.boostBar.map { bar ->
+                ObdUnitConverter.convertBoostFromBar(bar.toDouble(), displayUnits.pressure).toFloat()
+            }
+            ChartMetric.AFR -> history.measuredAfr
             ChartMetric.SPEED -> history.speedKmh.map { kmh ->
-                if (isImperial) UnitConverter.kmhToMph(kmh.roundToInt()).toFloat() else kmh
+                ObdUnitConverter.convertSpeed(kmh.roundToInt(), displayUnits.speed).toFloat()
             }
             ChartMetric.COOLANT -> history.coolantC.map { c ->
-                if (isImperial) UnitConverter.celsiusToFahrenheit(c.roundToInt()).toFloat() else c
+                ObdUnitConverter.convertTemp(c.roundToInt(), displayUnits.temp).toFloat()
             }
             ChartMetric.THROTTLE -> history.throttlePct
             ChartMetric.VOLTAGE -> history.voltageV
@@ -88,7 +93,8 @@ fun TelemetryChartCard(
     }
 
     val baseAccentColor = when (selectedMetric) {
-        ChartMetric.RPM, ChartMetric.SPEED, ChartMetric.THROTTLE -> AccentCyan
+        ChartMetric.RPM, ChartMetric.SPEED, ChartMetric.THROTTLE, ChartMetric.BOOST -> AccentCyan
+        ChartMetric.AFR -> AccentEmerald
         ChartMetric.COOLANT, ChartMetric.VOLTAGE, ChartMetric.LOAD -> AccentAmber
     }
     val alertLevel = when (selectedMetric) {
@@ -112,10 +118,24 @@ fun TelemetryChartCard(
         AlertLevel.NORMAL -> baseAccentColor
     }
 
-    val unitLabel = if (isImperial) selectedMetric.unitImperial else selectedMetric.unitMetric
+    val unitLabel = when (selectedMetric) {
+        ChartMetric.RPM -> "rpm"
+        ChartMetric.BOOST -> displayUnits.pressure.symbol
+        ChartMetric.AFR -> ":1"
+        ChartMetric.SPEED -> displayUnits.speed.symbol
+        ChartMetric.COOLANT -> displayUnits.temp.symbol
+        ChartMetric.THROTTLE, ChartMetric.LOAD -> "%"
+        ChartMetric.VOLTAGE -> "V"
+    }
     val formatVal: (Float) -> String = { v ->
         when (selectedMetric) {
             ChartMetric.RPM -> "%,d".format(Locale.US, v.roundToInt())
+            ChartMetric.BOOST -> when (displayUnits.pressure) {
+                PressureUnit.BAR -> "%+.2f".format(Locale.US, v)
+                PressureUnit.PSI -> "%+.1f".format(Locale.US, v)
+                PressureUnit.KPA -> "%+.0f".format(Locale.US, v)
+            }
+            ChartMetric.AFR -> "%.2f".format(Locale.US, v)
             ChartMetric.SPEED, ChartMetric.COOLANT -> v.roundToInt().toString()
             ChartMetric.VOLTAGE -> "%.1f".format(Locale.US, v)
             ChartMetric.THROTTLE, ChartMetric.LOAD -> "%.1f".format(Locale.US, v)
@@ -186,7 +206,8 @@ fun TelemetryChartCard(
                 ChartMetric.entries.forEach { metric ->
                     val isSelected = selectedMetric == metric
                     val chipAccent = when (metric) {
-                        ChartMetric.RPM, ChartMetric.SPEED, ChartMetric.THROTTLE -> AccentCyan
+                        ChartMetric.RPM, ChartMetric.SPEED, ChartMetric.THROTTLE, ChartMetric.BOOST -> AccentCyan
+                        ChartMetric.AFR -> AccentEmerald
                         ChartMetric.COOLANT, ChartMetric.VOLTAGE, ChartMetric.LOAD -> AccentAmber
                     }
                     FilterChip(

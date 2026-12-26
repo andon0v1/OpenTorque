@@ -32,5 +32,11 @@ interface ObdTransport {
 
     suspend fun sendCommand(command: String): String
 
+    /**
+     * Sends [command] using a custom per-command [timeoutMs] (e.g., 10s for initial `0100`/`0120`
+     * ECU bus-init queries vs 2.5s for steady-state PID polling).
+     */
+    suspend fun sendCommand(command: String, timeoutMs: Long): String = sendCommand(command)
+
     suspend fun disconnect()
 }

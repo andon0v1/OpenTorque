@@ -170,7 +170,8 @@ class Milestone4DecodersTest {
     @Test
     fun tripCsvLogger_headerAndRowFormatting_matchExactSchema() {
         assertEquals(
-            "timestamp_iso,elapsed_ms,voltage_v,rpm,speed_kmh,coolant_c,intake_c,engine_load_pct,throttle_pct,stft_b1_pct,ltft_b1_pct,maf_gs",
+            "timestamp_iso,elapsed_ms,voltage_v,rpm,speed_kmh,coolant_c,intake_c,engine_load_pct,throttle_pct,stft_b1_pct,ltft_b1_pct,maf_gs," +
+                "map_kpa,timing_advance_deg,o2_b1s2_v,o2_b1s1_lambda,o2_b1s1_v,boost_bar,measured_afr,ve_pct,inst_fuel_l100km,avg_fuel_l100km,wheel_power_kw,engine_torque_nm,moving_time_ms,stationary_time_ms",
             TripCsvLogger.CSV_HEADER
         )
 
@@ -186,10 +187,25 @@ class Milestone4DecodersTest {
             throttlePct = 18.8,
             stftB1Pct = -1.56,
             ltftB1Pct = 2.34,
-            mafGs = 12.45
+            mafGs = 12.45,
+            mapKpa = 41,
+            timingAdvanceDeg = 5.0,
+            o2B1S2V = 0.74,
+            o2B1S1Lambda = 1.0033,
+            o2B1S1V = 4.013,
+            boostBar = -0.603,
+            measuredAfr = 14.75,
+            volumetricEfficiencyPct = 65.1,
+            instantFuelEconomyLPer100Km = 7.98,
+            averageFuelEconomyLPer100Km = 8.15,
+            wheelPowerKw = 18.4,
+            engineTorqueNm = 71.7,
+            movingTimeMs = 12000L,
+            stationaryTimeMs = 5000L
         )
         assertEquals(
-            "2026-12-24T21:50:00Z,1250,14.12,2450.5,80,90,24,42.3,18.8,-1.56,2.34,12.45",
+            "2026-12-24T21:50:00Z,1250,14.12,2450.5,80,90,24,42.3,18.8,-1.56,2.34,12.45," +
+                "41,5.0,0.740,1.0033,4.013,-0.603,14.75,65.1,7.98,8.15,18.4,71.7,12000,5000",
             TripCsvLogger.formatRow(fullSample)
         )
 
@@ -199,7 +215,7 @@ class Milestone4DecodersTest {
             rpm = 800.0
         )
         assertEquals(
-            "2026-12-24T21:50:01Z,2250,,800.0,,,,,,,,",
+            "2026-12-24T21:50:01Z,2250,,800.0,,,,,,,,,,,,,,,,,,,,,,",
             TripCsvLogger.formatRow(sparseSample)
         )
     }

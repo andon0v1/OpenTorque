@@ -44,11 +44,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.ReadinessStatus
+import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentAmberDim
@@ -307,7 +309,7 @@ fun FaultScannerScreen(
 
         // Mode 02 Freeze Frame Snapshot Card
         if (uiState.freezeFrame != null) {
-            item { FreezeFrameCard(snapshot = uiState.freezeFrame, unitSystem = uiState.unitSystem) }
+            item { FreezeFrameCard(snapshot = uiState.freezeFrame, displayUnits = uiState.displayUnits) }
         } else if (uiState.freezeFrameMessage != null) {
             item {
                 Text(
@@ -623,14 +625,13 @@ private fun DtcCodeCard(dtc: DtcCode) {
 @Composable
 private fun FreezeFrameCard(
     snapshot: FreezeFrameSnapshot,
-    unitSystem: UnitSystem
+    displayUnits: DisplayUnits
 ) {
-    val isImperial = unitSystem == UnitSystem.IMPERIAL
     val speedText = snapshot.speedKmh?.let { kmh ->
-        "${if (isImperial) UnitConverter.kmhToMph(kmh) else kmh} ${unitSystem.speedUnit}"
+        "${ObdUnitConverter.convertSpeed(kmh, displayUnits.speed)} ${displayUnits.speed.symbol}"
     } ?: "—"
     val coolantText = snapshot.coolantTempC?.let { c ->
-        "${if (isImperial) UnitConverter.celsiusToFahrenheit(c) else c} ${unitSystem.tempUnit}"
+        "${ObdUnitConverter.convertTemp(c, displayUnits.temp)} ${displayUnits.temp.symbol}"
     } ?: "—"
     val rpmText = snapshot.rpm?.roundToInt()?.let { "%,d RPM".format(Locale.US, it) } ?: "—"
     val loadText = snapshot.engineLoadPct?.let { "${PidDecoder.formatPercent(it)}%" } ?: "—"

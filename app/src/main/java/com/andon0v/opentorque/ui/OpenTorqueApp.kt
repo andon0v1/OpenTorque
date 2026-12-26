@@ -3,6 +3,7 @@ package com.andon0v.opentorque.ui
 import android.app.Activity
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -24,13 +26,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -51,7 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andon0v.opentorque.logging.TripFileInfo
+import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.TelemetryThresholds
+import com.andon0v.opentorque.obd.VehicleProfile
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.components.NightHudOverlay
 import com.andon0v.opentorque.ui.theme.AccentAmber
@@ -69,7 +73,8 @@ import com.andon0v.opentorque.ui.theme.TextSecondary
 private enum class AppTab(val label: String) {
     DASHBOARD("Dashboard"),
     FAULTS("Fault Codes"),
-    CONNECTION("Connection")
+    CONNECTION("Connection"),
+    SETTINGS("Settings")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,7 +84,11 @@ fun OpenTorqueApp(
     appVersionName: String,
     onToggleConnection: () -> Unit,
     onCancelReconnect: () -> Unit,
+    onAutoConnectOnLaunchChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
+    onAutoRecordCsvChange: (Boolean) -> Unit,
+    onPollingIntervalChange: (Long) -> Unit,
+    onToggleFavoriteDevice: (String) -> Unit,
     onSelectTarget: (AdapterTarget) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
@@ -90,6 +99,8 @@ fun OpenTorqueApp(
     onSelectPreset: (CockpitPreset) -> Unit,
     onToggleGaugeVisibility: (GaugeId) -> Unit,
     onNightHudChange: (Boolean) -> Unit,
+    onUpdateVehicleProfile: (VehicleProfile) -> Unit,
+    onUpdateDisplayUnits: (DisplayUnits) -> Unit,
     onUpdateThresholds: (TelemetryThresholds) -> Unit,
     onHapticAlertsChange: (Boolean) -> Unit,
     onScanDtcs: () -> Unit,
@@ -101,20 +112,39 @@ fun OpenTorqueApp(
     onToggleTripRecording: () -> Unit,
     onRefreshSavedTrips: () -> Unit,
     onDeleteTrip: (TripFileInfo) -> Unit,
+    onClearAllTrips: () -> Unit,
     onGetTripShareUri: (TripFileInfo) -> Uri?,
     onAcceptDisclaimer: () -> Unit,
     onKeepScreenAwakeChange: (Boolean) -> Unit,
-    onUnitSystemChange: (UnitSystem) -> Unit,
     onExportCustomPidsJson: () -> String,
     onImportCustomPidsJson: (String) -> Result<Int>,
     onExportRawLogs: () -> String,
-    onClearRawLogs: () -> Unit
+    onClearRawLogs: () -> Unit,
+    onDisconnectAndExit: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
     var showRawConsole by remember { mutableStateOf(false) }
     var showCustomPids by remember { mutableStateOf(false) }
+    var showThresholdEditor by remember { mutableStateOf(false) }
     var showManualDisclaimer by remember { mutableStateOf(false) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+
+    // Swipe-back / Back button navigation hierarchy:
+    // 1) Close overlays/HUD first
+    // 2) Navigate from non-Dashboard tabs back to Dashboard
+    // 3) From Dashboard, show Exit OpenTorque confirmation dialog
+    BackHandler(enabled = uiState.hasAcceptedDisclaimer) {
+        when {
+            uiState.isNightHudEnabled -> onNightHudChange(false)
+            showRawConsole -> showRawConsole = false
+            showCustomPids -> showCustomPids = false
+            showThresholdEditor -> showThresholdEditor = false
+            showManualDisclaimer -> showManualDisclaimer = false
+            showExitConfirmDialog -> showExitConfirmDialog = false
+            selectedTab != AppTab.DASHBOARD -> selectedTab = AppTab.DASHBOARD
+            else -> showExitConfirmDialog = true
+        }
+    }
 
     // Subtle haptic pulse when a warning/critical threshold is newly breached.
     val haptics = LocalHapticFeedback.current
@@ -127,6 +157,7 @@ fun OpenTorqueApp(
     val view = LocalView.current
     val keepScreenOn = uiState.shouldKeepScreenOn
     DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
         val window = (view.context as? Activity)?.window
         if (keepScreenOn) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -134,6 +165,7 @@ fun OpenTorqueApp(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         onDispose {
+            view.keepScreenOn = false
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
@@ -152,32 +184,50 @@ fun OpenTorqueApp(
         SafetyDisclaimerDialog(onAccept = { showManualDisclaimer = false }, dismissible = true)
     }
 
-    if (showSettingsSheet) {
-        SettingsSheet(
-            uiState = uiState,
-            appVersionName = appVersionName,
-            onDismiss = { showSettingsSheet = false },
-            onKeepScreenAwakeChange = onKeepScreenAwakeChange,
-            onHapticAlertsChange = onHapticAlertsChange,
-            onUnitSystemChange = onUnitSystemChange,
-            onToggleGaugeVisibility = onToggleGaugeVisibility,
-            onUpdateThresholds = onUpdateThresholds,
-            onOpenRawConsole = {
-                showSettingsSheet = false
-                showRawConsole = true
+    if (showExitConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirmDialog = false },
+            containerColor = CockpitSurface,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Exit OpenTorque?") },
+            text = {
+                Text(
+                    text = if (uiState.isConnected || uiState.isRecordingTrip) {
+                        "Active CSV trip logging will be flushed and the Bluetooth ELM327 socket will be cleanly disconnected before closing."
+                    } else {
+                        "Close OpenTorque now?"
+                    }
+                )
             },
-            onOpenCustomPids = {
-                showSettingsSheet = false
-                showCustomPids = true
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showExitConfirmDialog = false
+                        onDisconnectAndExit()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentCrimson,
+                        contentColor = TextPrimary
+                    )
+                ) {
+                    Text("Disconnect & Exit", style = MaterialTheme.typography.labelLarge)
+                }
             },
-            onExportSessionBundle = {
-                showSettingsSheet = false
-                onExportSessionBundle()
-            },
-            onShowDisclaimer = {
-                showSettingsSheet = false
-                showManualDisclaimer = true
+            dismissButton = {
+                TextButton(onClick = { showExitConfirmDialog = false }) {
+                    Text("Stay", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                }
             }
+        )
+    }
+
+    if (showThresholdEditor) {
+        ThresholdEditorDialog(
+            initialThresholds = uiState.thresholds,
+            onSave = onUpdateThresholds,
+            onDismiss = { showThresholdEditor = false }
         )
     }
 
@@ -254,15 +304,6 @@ fun OpenTorqueApp(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showSettingsSheet = true }) {
-                            Icon(
-                                imageVector = AutomotiveIcons.Settings,
-                                contentDescription = "Settings & Diagnostics",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-
                         Button(
                             onClick = onToggleConnection,
                             enabled = !uiState.isBusyConnecting,
@@ -309,7 +350,7 @@ fun OpenTorqueApp(
                         selected = selectedTab == AppTab.DASHBOARD,
                         onClick = { selectedTab = AppTab.DASHBOARD },
                         icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
-                        label = { Text(AppTab.DASHBOARD.label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(AppTab.DASHBOARD.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                         colors = navColors
                     )
 
@@ -329,7 +370,7 @@ fun OpenTorqueApp(
                                 Icon(AutomotiveIcons.Warning, AppTab.FAULTS.label, Modifier.size(22.dp))
                             }
                         },
-                        label = { Text(AppTab.FAULTS.label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(AppTab.FAULTS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                         colors = navColors
                     )
 
@@ -337,7 +378,15 @@ fun OpenTorqueApp(
                         selected = selectedTab == AppTab.CONNECTION,
                         onClick = { selectedTab = AppTab.CONNECTION },
                         icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
-                        label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                        colors = navColors
+                    )
+
+                    NavigationBarItem(
+                        selected = selectedTab == AppTab.SETTINGS,
+                        onClick = { selectedTab = AppTab.SETTINGS },
+                        icon = { Icon(AutomotiveIcons.Settings, AppTab.SETTINGS.label, Modifier.size(22.dp)) },
+                        label = { Text(AppTab.SETTINGS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                         colors = navColors
                     )
                 }
@@ -375,12 +424,36 @@ fun OpenTorqueApp(
                 onSelectTarget = onSelectTarget,
                 onToggleConnection = onToggleConnection,
                 onCancelReconnect = onCancelReconnect,
+                onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
                 onAutoReconnectChange = onAutoReconnectChange,
+                onToggleFavoriteDevice = onToggleFavoriteDevice,
                 onRefreshDevices = onRefreshDevices,
                 onRequestPermissions = onRequestPermissions,
                 onEnableBluetooth = onEnableBluetooth,
                 onPairNewAdapter = onPairNewAdapter,
                 onToggleBleScan = onToggleBleScan,
+                modifier = Modifier.padding(innerPadding)
+            )
+
+            AppTab.SETTINGS -> SettingsScreen(
+                uiState = uiState,
+                appVersionName = appVersionName,
+                onUpdateVehicleProfile = onUpdateVehicleProfile,
+                onUpdateDisplayUnits = onUpdateDisplayUnits,
+                onKeepScreenAwakeChange = onKeepScreenAwakeChange,
+                onToggleGaugeVisibility = onToggleGaugeVisibility,
+                onPollingIntervalChange = onPollingIntervalChange,
+                onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
+                onAutoReconnectChange = onAutoReconnectChange,
+                onHapticAlertsChange = onHapticAlertsChange,
+                onOpenThresholdEditor = { showThresholdEditor = true },
+                onAutoRecordCsvChange = onAutoRecordCsvChange,
+                onGetTripShareUri = onGetTripShareUri,
+                onClearAllTrips = onClearAllTrips,
+                onOpenCustomPids = { showCustomPids = true },
+                onOpenRawConsole = { showRawConsole = true },
+                onExportSessionBundle = onExportSessionBundle,
+                onShowDisclaimer = { showManualDisclaimer = true },
                 modifier = Modifier.padding(innerPadding)
             )
         }

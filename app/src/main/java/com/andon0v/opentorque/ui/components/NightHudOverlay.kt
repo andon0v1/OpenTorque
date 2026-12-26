@@ -31,9 +31,8 @@ import androidx.compose.ui.unit.sp
 import com.andon0v.opentorque.obd.AlertLevel
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.ThresholdEvaluator
+import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
 import com.andon0v.opentorque.ui.ScannerUiState
-import com.andon0v.opentorque.ui.UnitConverter
-import com.andon0v.opentorque.ui.UnitSystem
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCyan
@@ -52,13 +51,14 @@ fun NightHudOverlay(
     uiState: ScannerUiState,
     onExit: () -> Unit
 ) {
-    val isImperial = uiState.unitSystem == UnitSystem.IMPERIAL
+    val units = uiState.displayUnits
     val speedVal = uiState.speedKmh?.let { kmh ->
-        if (isImperial) UnitConverter.kmhToMph(kmh) else kmh
+        ObdUnitConverter.convertSpeed(kmh, units.speed)
     }
     val coolantVal = uiState.coolantTempC?.let { c ->
-        if (isImperial) UnitConverter.celsiusToFahrenheit(c) else c
+        ObdUnitConverter.convertTemp(c, units.temp)
     }
+    val boostText = ObdUnitConverter.formatBoost(uiState.derived.boostBar, units.pressure)
 
     val coolantLevel = ThresholdEvaluator.evaluateCoolant(uiState.coolantTempC, uiState.thresholds)
     val voltageLevel = ThresholdEvaluator.evaluateVoltage(uiState.voltageV, uiState.thresholds)
@@ -97,7 +97,7 @@ fun NightHudOverlay(
                 style = MaterialTheme.typography.displaySmall
             )
             Text(
-                text = uiState.unitSystem.speedUnit.uppercase(Locale.US),
+                text = units.speed.symbol.uppercase(Locale.US),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 2.sp,
@@ -130,14 +130,19 @@ fun NightHudOverlay(
                 )
             }
 
-            // Coolant & Voltage warning indicators
+            // Boost, Coolant & Voltage indicators
             Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HudPill(
+                    label = "BOOST",
+                    value = "$boostText ${units.pressure.symbol}",
+                    color = AccentCyan
+                )
+                HudPill(
                     label = "COOLANT",
-                    value = coolantVal?.let { "$it ${uiState.unitSystem.tempUnit}" } ?: "—",
+                    value = coolantVal?.let { "$it ${units.temp.symbol}" } ?: "—",
                     color = coolantColor
                 )
                 HudPill(
