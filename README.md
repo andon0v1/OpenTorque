@@ -1,90 +1,65 @@
-<p align="center">
-  <img src="docs/assets/logo.svg" alt="OpenTorque Logo" width="128" height="128" />
-</p>
+﻿# OpenTorque
 
-<h1 align="center">OpenTorque</h1>
+[![Android CI](https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml/badge.svg)](https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/andon0v1/OpenTorque)](https://github.com/andon0v1/OpenTorque/releases/latest)
 
-<p align="center">
-  <a href="https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml">
-    <img src="https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml/badge.svg" alt="Android CI" />
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-00E5FF.svg?style=flat" alt="License: MIT" />
-  </a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-22C55E.svg?style=flat" alt="Platform: Android 8.0+ (API 26+)" />
-  <a href="https://github.com/andon0v1/OpenTorque/releases">
-    <img src="https://img.shields.io/github/v/release/andon0v1/OpenTorque?include_prereleases&color=FFB300" alt="GitHub Release" />
-  </a>
-</p>
+**OpenTorque** is an open-source, Material 3 Android OBD-II cockpit, trip recorder, and diagnostic scanner designed for ELM327-compatible adapters over **Classic Bluetooth (SPP)**, **Bluetooth Low Energy (BLE 4.0)**, and a built-in **Mock ECU Simulator**.
 
-OpenTorque is an open-source Android OBD-II diagnostics and live telemetry app built with Kotlin, Jetpack Compose (Material 3), and Coroutines. It communicates with standard ELM327 Bluetooth Classic (SPP) adapters and includes a built-in Mock ECU simulator for desk testing without a vehicle.
+## Screenshots
 
-## Features
+| Cockpit Gauges | Live Telemetry | Diagnostics & Readiness | Connection Manager |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/dashboard-gauges.jpg" width="210" alt="Cockpit Gauges" /> | <img src="docs/screenshots/dashboard-telemetry.jpg" width="210" alt="Live Telemetry" /> | <img src="docs/screenshots/diagnostics-readiness.jpg" width="210" alt="Readiness & Diagnostics" /> | <img src="docs/screenshots/connection-manager.jpg" width="210" alt="Connection Manager" /> |
 
-- **Live SAE J1979 PID Dashboard** — Animated automotive gauges streaming Engine RPM (`010C`), Vehicle Speed (`010D`), and Coolant Temperature (`0105`).
-- **Fault Code Scanner & Clearer (Mode 03 / 04)** — Decodes SAE J2012 Diagnostic Trouble Codes (`P`, `C`, `B`, `U`), displays built-in descriptions for common faults, and clears stored codes with a confirmation prompt.
-- **Mock ECU Simulator** — Desk-test the full ELM327 initialization sequence (`ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATSP0`), fluctuating telemetry, Mode `03` faults (`P0300`, `P0420`), and Mode `04` clear/reset flows without a car.
-- **Bluetooth Classic SPP (ELM327) Support** — Connects to paired ELM327 adapters via standard RFCOMM SPP UUID `00001101-0000-1000-8000-00805F9B34FB` with half-duplex `Mutex` serialization, 4-second prompt timeout, and Android 12+ runtime permission handling.
+## Key Features
 
-## Architecture
+### Real-Time SAE J1979 Telemetry & Adaptive Polling
+- **Adaptive Two-Tier PID Scheduler:** Polls high-frequency driving sensors (`010C` RPM, `010D` Speed, `010B` MAP, `0111` Throttle, `0110` MAF, `010E` Timing Advance, `0124` Wideband O2) every cycle while interleaving 1 rotating slow sensor (`0105` Coolant, `010F` IAT, `0104` Load, `0106`/`0107` Fuel Trims, `0114`/`0115` Narrowband O2, `0133` Barometric Pressure, `ATRV` Adapter Voltage) per cycle.
+- **Chained Capability Discovery:** Automatically queries `0100` and `0120` bitmasks and hides unequipped sensors unless explicitly pinned.
+- **Single-Poll Wideband Decoding:** Extracts both Wideband Equivalence Ratio (`lambda`) and Voltage (`V`) from a single 4-byte `0124` response.
 
-The app follows MVVM (`StateFlow` in `ScannerViewModel`) with modular packages under `com.andon0v.opentorque`:
+### Zero-Bus-Cost Virtual Gauges & Universal Profiles
+- **Derived Physics Telemetry:** Computes **Boost / Vacuum**, **Measured AFR**, **Volumetric Efficiency (%)**, **Instant & Trip Fuel Economy**, **Estimated Wheel Power (`kW`) & Torque (`Nm`)**, and **Moving vs. Stationary Timers** with zero extra OBD bus traffic.
+- **Universal Vehicle Profiles & Units:** Includes quick-fill starter templates (*1.4L-1.6L Compact*, *1.8L-2.0L Turbo/Supercharged*, *2.0L Turbo Diesel*, *3.0L+ V6/SUV*, *Custom*) and switchable display units (`km/h`/`mph`, `C`/`F`, `bar`/`psi`/`kPa`, `L/100km`/`km/L`).
 
-```text
-app/src/main/java/com/andon0v/opentorque/
-├── obd/          # Pure Kotlin protocol & decoders (zero Android imports)
-│   ├── ElmProtocol.kt
-│   ├── PidDecoder.kt
-│   └── DtcDecoder.kt
-├── transport/    # OBD-II transports & Bluetooth helpers
-│   ├── ObdTransport.kt
-│   ├── MockEcuTransport.kt
-│   ├── BluetoothDeviceHelper.kt
-│   └── BluetoothClassicTransport.kt
-└── ui/           # Jetpack Compose Material 3 screens & ViewModel
-    ├── ScannerViewModel.kt
-    ├── OpenTorqueApp.kt
-    ├── DashboardScreen.kt
-    ├── FaultScannerScreen.kt
-    ├── ConnectionScreen.kt
-    ├── components/
-    └── theme/
+### Diagnostics, Offline DTC Lookup & Mode 09 ECU Info
+- **Full Fault Scanning:** Supports `0101` Readiness Monitors, Modes `03` (Stored), `07` (Pending), and `0A` (Permanent) trouble codes, Mode `02` Freeze Frame, and Mode `04` Clear DTCs.
+- **Offline SAE J2012 Dictionary:** Human-readable fault descriptions, subsystem badges, severity levels, and an offline code lookup tool that works without internet access.
+- **Mode 09 Vehicle Info:** Reads `0902` 17-character VIN and `0904` Calibration ID across ISO 15765-4 CAN and ISO 9141 / KWP2000 protocols.
+
+### Daily-Driver Background Service, Trips & Cockpit UX
+- **Foreground `connectedDevice` Service:** Keeps the OBD connection, threshold/haptic alarms, and CSV trip logger running while navigation apps (Google Maps / Waze) are in front or the screen is locked.
+- **In-App Saved Trip Viewer & Bundles:** Browse recorded `.csv` drives directly in the app with integrated distance, moving/idle split, peak/min stats, downsampled replay charts, and `.zip` diagnostic session bundle export.
+- **Portrait, Landscape & Night HUD:** Universal `Drive`, `Performance`, and `Fuel` presets, windshield-mirrored Night HUD, Keep Screen Awake toggle, and an adaptive landscape `NavigationRail` multi-column cockpit.
+- **Hardened ELM327 Connectivity:** Mutex-serialized socket teardown, RFCOMM/GATT settle cooldown, 10s `0100` protocol-scan timeout with automatic retry, hands-free startup auto-connect, and starred Favorite Bluetooth adapters.
+
+## Custom PID JSON Format
+
+You can extend OpenTorque with vehicle-specific Mode `01`, `21`, or `22` sensors in **Settings -> Custom PIDs** using variables `A`, `B`, `C`, and `D`:
+
+```json
+[
+  {
+    "id": "trans_oil_temp",
+    "name": "Transmission Temp",
+    "mode": "22",
+    "pid": "1E1C",
+    "bytes": 2,
+    "formula": "(((256.0 * A) + B) / 10.0) - 40.0",
+    "unit": "C",
+    "min": -40.0,
+    "max": 160.0
+  }
+]
 ```
 
-Because `obd/` has zero Android framework dependencies, all PID formulas, DTC decoders, and ELM327 framing rules run quickly as local JVM unit tests.
+## Architecture & Build
 
-## Requirements & Permissions
+- **UI & State:** Kotlin, Jetpack Compose (Material 3), Coroutines & `StateFlow`, `TelemetrySessionCoordinator` + `TelemetryForegroundService`.
+- **Pure-Kotlin OBD Domain (`obd/`):** Zero `android.*` imports across ELM327 framing, PID/DTC/Mode 09 decoders, adaptive polling scheduler, derived physics calculators, custom formula parser, and CSV trip analyzer, backed by JUnit unit tests and strict Android Lint rules.
 
-- **Android Version:** Android 8.0 (API 26) through Android 16+
-- **Bluetooth Permissions:**
-  - Android 8–11 (API 26–30): `BLUETOOTH`, `BLUETOOTH_ADMIN` (install-time, `maxSdkVersion="30"`), plus legacy location caps.
-  - Android 12+ (API 31+): Runtime `BLUETOOTH_CONNECT` and `BLUETOOTH_SCAN` (`usesPermissionFlags="neverForLocation"`).
-- Bluetooth hardware is marked optional so emulators and tablets can run **Mock ECU** mode.
-
-## Build & Test
-
-From the project root:
+Build and run unit tests + Android Lint locally:
 
 ```bash
-# Run local JVM unit tests
-./gradlew testDebugUnitTest
-
-# Build debug APK
-./gradlew assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
-
-On Windows PowerShell:
-
-```powershell
-.\gradlew.bat testDebugUnitTest assembleDebug
-```
-
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Driver Safety Disclaimer
-
-> **Warning:** Never look at, interact with, or operate OpenTorque while driving. Distracted driving can result in serious injury or death. Always park safely before connecting an adapter, reading live diagnostics, or clearing trouble codes. Clearing DTCs (Mode `04`) erases emissions readiness monitors and diagnostic history—only clear fault codes after properly diagnosing and repairing the underlying issue. This software is provided as-is without warranty; verify critical vehicle conditions with a certified mechanic.
-
-## License
-
-Licensed under the [MIT License](LICENSE) — Copyright (c) 2026 andon0v1.
