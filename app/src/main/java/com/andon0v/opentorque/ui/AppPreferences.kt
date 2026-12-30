@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.FuelEconomyUnit
+import com.andon0v.opentorque.obd.PollingMode
 import com.andon0v.opentorque.obd.PressureUnit
 import com.andon0v.opentorque.obd.SpeedUnit
 import com.andon0v.opentorque.obd.TelemetryThresholds
@@ -154,6 +155,17 @@ class AppPreferences(context: Context) {
         get() = prefs.getLong(KEY_POLLING_INTERVAL_MS, PollingIntervalPreset.BALANCED.intervalMs)
             .coerceIn(100L, 1_000L)
         set(value) = prefs.edit { putLong(KEY_POLLING_INTERVAL_MS, value.coerceIn(100L, 1_000L)) }
+
+    var pollingMode: PollingMode
+        get() {
+            val saved = prefs.getString(KEY_POLLING_MODE, PollingMode.ADAPTIVE_TWO_TIER.name)
+            return PollingMode.entries.firstOrNull { it.name == saved } ?: PollingMode.ADAPTIVE_TWO_TIER
+        }
+        set(value) = prefs.edit { putString(KEY_POLLING_MODE, value.name) }
+
+    var keepConnectedInBackground: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_CONNECTED_IN_BACKGROUND, true)
+        set(value) = prefs.edit { putBoolean(KEY_KEEP_CONNECTED_IN_BACKGROUND, value) }
 
     var hapticAlertsEnabled: Boolean
         get() = prefs.getBoolean(KEY_HAPTIC_ALERTS, true)
@@ -341,6 +353,8 @@ class AppPreferences(context: Context) {
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
         private const val KEY_AUTO_RECORD_CSV = "auto_record_csv_on_connect"
         private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"
+        private const val KEY_POLLING_MODE = "polling_mode"
+        private const val KEY_KEEP_CONNECTED_IN_BACKGROUND = "keep_connected_in_background"
         private const val KEY_HAPTIC_ALERTS = "haptic_alerts"
         private const val KEY_HIDE_UNSUPPORTED_SENSORS = "hide_unsupported_sensors"
         private const val KEY_PINNED_GAUGES = "pinned_gauges"

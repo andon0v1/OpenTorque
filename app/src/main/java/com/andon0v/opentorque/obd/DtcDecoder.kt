@@ -238,7 +238,8 @@ object DtcDecoder {
     }
 
     fun lookupDescription(code: String): String? {
-        return COMMON_DTC_DESCRIPTIONS[code.trim().uppercase(Locale.US)]
+        return DtcDictionary.lookupExactDescription(code)
+            ?: COMMON_DTC_DESCRIPTIONS[code.trim().uppercase(Locale.US)]
     }
 
     private fun extractDtcPairsBytes(payloadBytes: List<Int>): List<Int> {

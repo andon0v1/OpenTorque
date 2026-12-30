@@ -1,5 +1,8 @@
 package com.andon0v.opentorque.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,8 +33,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,16 +49,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.DtcCode
+import com.andon0v.opentorque.obd.DtcDictionary
+import com.andon0v.opentorque.obd.DtcInfo
+import com.andon0v.opentorque.obd.DtcSeverity
 import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.ReadinessStatus
 import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
+import com.andon0v.opentorque.obd.VehicleEcuInfo
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentAmberDim
@@ -84,15 +100,21 @@ fun FaultScannerScreen(
     onClearClick: () -> Unit,
     onLoadReadinessClick: () -> Unit,
     onLoadFreezeFrameClick: () -> Unit,
+    onRefreshVehicleInfoClick: () -> Unit,
     onExportSessionBundle: () -> Unit,
     onResetMockFaultsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var showOfflineLookupDialog by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf(DtcFilter.ALL) }
 
     val filteredDtcs = remember(uiState.dtcs, activeFilter) {
         if (activeFilter.status == null) uiState.dtcs else uiState.dtcs.filter { it.status == activeFilter.status }
+    }
+
+    if (showOfflineLookupDialog) {
+        OfflineDtcLookupDialog(onDismiss = { showOfflineLookupDialog = false })
     }
 
     if (showClearConfirmDialog) {
@@ -118,7 +140,7 @@ fun FaultScannerScreen(
                         contentColor = TextPrimary
                     )
                 ) {
-                    Text("Clear Codes")
+                    Text("Clear Codes (Mode 04)")
                 }
             },
             dismissButton = {
@@ -136,9 +158,23 @@ fun FaultScannerScreen(
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { FaultSummaryCard(uiState = uiState) }
+        item {
+            FaultSummaryHeaderCard(uiState = uiState)
+        }
 
-        // Primary Actions: Scan Codes / Clear Codes
+        // Vehicle ECU Info (Mode 09 — VIN & Calibration ID)
+        if (uiState.isConnected || uiState.vehicleEcuInfo.hasData) {
+            item {
+                VehicleEcuInfoCard(
+                    ecuInfo = uiState.vehicleEcuInfo,
+                    isLoading = uiState.isLoadingVehicleInfo,
+                    canRefresh = uiState.isConnected && !uiState.isLoadingVehicleInfo,
+                    onRefresh = onRefreshVehicleInfoClick
+                )
+            }
+        }
+
+        // Primary Scan / Clear Action Row
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -156,7 +192,7 @@ fun FaultScannerScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(48.dp)
                 ) {
                     if (uiState.isScanningDtcs) {
                         CircularProgressIndicator(
@@ -175,16 +211,11 @@ fun FaultScannerScreen(
 
                 OutlinedButton(
                     onClick = { showClearConfirmDialog = true },
-                    enabled = uiState.isConnected &&
-                        !uiState.isScanningDtcs &&
-                        !uiState.isClearingDtcs &&
-                        uiState.dtcs.any { it.status != DtcStatus.PERMANENT },
+                    enabled = uiState.isConnected && !uiState.isClearingDtcs && !uiState.isScanningDtcs,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(
-                        width = 1.dp,
-                        color = if (uiState.isConnected && uiState.dtcs.any { it.status != DtcStatus.PERMANENT }) {
-                            AccentCrimson
-                        } else CockpitOutline
+                        1.dp,
+                        if (uiState.isConnected) AccentCrimson.copy(alpha = 0.7f) else CockpitOutline
                     ),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = AccentCrimson,
@@ -192,7 +223,7 @@ fun FaultScannerScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(48.dp)
                 ) {
                     if (uiState.isClearingDtcs) {
                         CircularProgressIndicator(
@@ -211,7 +242,7 @@ fun FaultScannerScreen(
             }
         }
 
-        // Secondary actions: Readiness (0101) & Freeze Frame (02)
+        // Secondary Diagnostics Row: Mode 0101 Readiness + Mode 02 Freeze Frame
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -223,10 +254,10 @@ fun FaultScannerScreen(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(
                         1.dp,
-                        if (uiState.isConnected) AccentEmerald.copy(alpha = 0.7f) else CockpitOutline
+                        if (uiState.isConnected) AccentCyan.copy(alpha = 0.7f) else CockpitOutline
                     ),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = AccentEmerald,
+                        contentColor = AccentCyan,
                         disabledContentColor = TextMuted
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp),
@@ -265,20 +296,41 @@ fun FaultScannerScreen(
             }
         }
 
-        // Export Session Bundle (.zip)
+        // Offline DTC Lookup + Export Session Bundle Row
         item {
-            OutlinedButton(
-                onClick = onExportSessionBundle,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, CockpitOutline),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Export Session Bundle (.zip)", style = MaterialTheme.typography.labelLarge)
+                OutlinedButton(
+                    onClick = { showOfflineLookupDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AccentEmerald.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentEmerald),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(imageVector = AutomotiveIcons.Scan, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Offline DTC Lookup", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onExportSessionBundle,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CockpitOutline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Session Bundle (.zip)", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
             }
         }
 
@@ -363,7 +415,7 @@ fun FaultScannerScreen(
             !uiState.isConnected -> item {
                 EmptyFaultStateCard(
                     title = "Not Connected",
-                    description = "Connect to the Mock ECU or an ELM327 adapter to scan DTCs, Mode 0101 readiness, and Mode 02 Freeze Frame."
+                    description = "Connect to the Mock ECU or an ELM327 adapter to scan DTCs, Mode 09 VIN, Readiness, and Freeze Frame — or use Offline DTC Lookup above anytime."
                 )
             }
 
@@ -402,6 +454,269 @@ fun FaultScannerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VehicleEcuInfoCard(
+    ecuInfo: VehicleEcuInfo,
+    isLoading: Boolean,
+    canRefresh: Boolean,
+    onRefresh: () -> Unit
+) {
+    val context = LocalContext.current
+    var copiedLabel by remember { mutableStateOf<String?>(null) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CockpitSurface),
+        border = BorderStroke(1.dp, CockpitOutline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "VEHICLE ECU INFO (MODE 09)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AccentCyan,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = AccentCyan
+                    )
+                } else if (canRefresh) {
+                    TextButton(
+                        onClick = onRefresh,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Refresh", style = MaterialTheme.typography.labelMedium, color = AccentCyan)
+                    }
+                }
+            }
+
+            if (!ecuInfo.hasData) {
+                Text(
+                    text = if (isLoading) "Querying Mode 0902 (VIN) & 0904 (CalID)…" else "ECU did not report Mode 09 VIN or Calibration ID.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            } else {
+                ecuInfo.vin?.let { vin ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("VIN (0902)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                            Text(
+                                text = vin,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Vehicle VIN", vin))
+                                copiedLabel = "VIN copied"
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = AutomotiveIcons.Copy,
+                                contentDescription = "Copy VIN",
+                                tint = AccentCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                ecuInfo.calibrationId?.let { calId ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("CALIBRATION ID (0904)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                            Text(
+                                text = calId,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Calibration ID", calId))
+                                copiedLabel = "Calibration ID copied"
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = AutomotiveIcons.Copy,
+                                contentDescription = "Copy Calibration ID",
+                                tint = AccentCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (copiedLabel != null) {
+                    Text(
+                        text = copiedLabel!!,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AccentEmerald
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineDtcLookupDialog(onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val matches = remember(query) { DtcDictionary.search(query, limit = 30) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.82f),
+            shape = RoundedCornerShape(20.dp),
+            color = CockpitSurface,
+            border = BorderStroke(1.dp, CockpitOutline)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Offline DTC Dictionary", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                        Text(
+                            text = "${DtcDictionary.indexedCount} SAE J2012 codes + OEM subsystem fallback",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = {
+                        Text("Enter code (e.g. P0171, P1234) or keyword…", color = TextMuted)
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AccentCyan,
+                        unfocusedBorderColor = CockpitOutline,
+                        focusedContainerColor = CockpitBackground,
+                        unfocusedContainerColor = CockpitBackground,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = AccentCyan
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(items = matches, key = { it.code }) { info ->
+                        DtcDictionaryResultCard(info = info)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DtcDictionaryResultCard(info: DtcInfo) {
+    val (sevFg, sevBg) = severityColors(info.severity)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = CockpitSurfaceHigh),
+        border = BorderStroke(1.dp, CockpitOutline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = info.code,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AccentCyan
+                    )
+                    PillBadge(
+                        text = info.subsystem.label,
+                        fg = TextPrimary,
+                        bg = CockpitBackground
+                    )
+                }
+                PillBadge(
+                    text = info.severity.label.uppercase(Locale.US),
+                    fg = sevFg,
+                    bg = sevBg
+                )
+            }
+            Text(text = info.title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
         }
     }
 }
@@ -477,42 +792,36 @@ private fun ReadinessMonitorsCard(status: ReadinessStatus) {
 }
 
 @Composable
-private fun FaultSummaryCard(uiState: ScannerUiState) {
+private fun FaultSummaryHeaderCard(uiState: ScannerUiState) {
+    val total = uiState.dtcs.size
     val storedCount = uiState.dtcs.count { it.status == DtcStatus.STORED }
     val pendingCount = uiState.dtcs.count { it.status == DtcStatus.PENDING }
     val permanentCount = uiState.dtcs.count { it.status == DtcStatus.PERMANENT }
-    val total = uiState.dtcs.size
 
     val (accentColor, containerColor, headline, subtitle) = when {
         !uiState.isConnected -> Quad(
             TextMuted,
             CockpitSurfaceHigh,
-            "Diagnostics Offline",
-            "Connect adapter for Modes 0101 / 02 / 03 / 04 / 07 / 0A"
+            "Fault Scanner Offline",
+            "Connect to an ECU to query Modes 03/07/0A, Readiness, Freeze Frame & Mode 09 VIN."
         )
-        storedCount > 0 -> Quad(
-            AccentCrimson,
-            AccentCrimsonDim,
-            "$total Fault${if (total == 1) "" else "s"} Detected",
-            "$storedCount Stored • $pendingCount Pending • $permanentCount Permanent"
+        !uiState.hasScannedDtcs -> Quad(
+            AccentCyan,
+            AccentCyanDim,
+            "Diagnostics Ready",
+            "Tap Scan Codes to inspect Stored (03), Pending (07), and Permanent (0A) DTCs."
         )
-        pendingCount > 0 || permanentCount > 0 -> Quad(
-            AccentAmber,
-            AccentAmberDim,
-            "$total Non-MIL Code${if (total == 1) "" else "s"}",
-            "$pendingCount Pending • $permanentCount Permanent"
-        )
-        uiState.hasScannedDtcs -> Quad(
+        total == 0 -> Quad(
             AccentEmerald,
             AccentEmeraldDim,
             "System Clear",
-            "0 stored, pending, or permanent codes"
+            "Zero Stored, Pending, or Permanent trouble codes detected."
         )
         else -> Quad(
-            AccentAmber,
-            CockpitSurfaceHigh,
-            "Scan Not Run Yet",
-            "Tap Scan Codes to query Modes 03, 07, and 0A"
+            if (storedCount > 0) AccentCrimson else AccentAmber,
+            if (storedCount > 0) AccentCrimsonDim else AccentAmberDim,
+            "$total Trouble Code${if (total == 1) "" else "s"} Found",
+            "$storedCount stored • $pendingCount pending • $permanentCount permanent"
         )
     }
 
@@ -520,7 +829,7 @@ private fun FaultSummaryCard(uiState: ScannerUiState) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = CockpitSurface),
-        border = BorderStroke(1.dp, if (storedCount > 0) AccentCrimson.copy(alpha = 0.45f) else CockpitOutline)
+        border = BorderStroke(1.dp, CockpitOutline)
     ) {
         Row(
             modifier = Modifier
@@ -556,11 +865,13 @@ private fun FaultSummaryCard(uiState: ScannerUiState) {
 
 @Composable
 private fun DtcCodeCard(dtc: DtcCode) {
+    val info = remember(dtc.code) { DtcDictionary.lookup(dtc.code) }
     val (statusFg, statusBg) = when (dtc.status) {
         DtcStatus.STORED -> AccentCrimson to AccentCrimsonDim
         DtcStatus.PENDING -> AccentAmber to AccentAmberDim
         DtcStatus.PERMANENT -> AccentCyan to AccentCyanDim
     }
+    val (sevFg, sevBg) = severityColors(info.severity)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -581,7 +892,7 @@ private fun DtcCodeCard(dtc: DtcCode) {
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -597,29 +908,56 @@ private fun DtcCodeCard(dtc: DtcCode) {
                             color = statusFg
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(CockpitSurfaceHigh)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = dtc.status.label.uppercase(Locale.US),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = statusFg
-                        )
-                    }
+                    PillBadge(
+                        text = dtc.status.label.uppercase(Locale.US),
+                        fg = statusFg,
+                        bg = CockpitSurfaceHigh
+                    )
+                    PillBadge(
+                        text = info.subsystem.label,
+                        fg = AccentCyan,
+                        bg = AccentCyanDim
+                    )
                 }
-                Text(
-                    text = dtc.category.label.uppercase(Locale.US),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
+
+                PillBadge(
+                    text = info.severity.label.uppercase(Locale.US),
+                    fg = sevFg,
+                    bg = sevBg
                 )
             }
-            Text(text = dtc.description, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+
+            Text(text = info.title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
         }
     }
+}
+
+@Composable
+private fun PillBadge(
+    text: String,
+    fg: androidx.compose.ui.graphics.Color,
+    bg: androidx.compose.ui.graphics.Color
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            maxLines = 1
+        )
+    }
+}
+
+private fun severityColors(severity: DtcSeverity) = when (severity) {
+    DtcSeverity.HIGH -> AccentCrimson to AccentCrimsonDim
+    DtcSeverity.MODERATE -> AccentAmber to AccentAmberDim
+    DtcSeverity.LOW -> AccentEmerald to AccentEmeraldDim
 }
 
 @Composable
@@ -685,7 +1023,10 @@ private fun FreezeFrameCard(
                 }
             }
             if (snapshot.triggerDtc != null) {
-                Text(snapshot.triggerDtc.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                val triggerInfo = remember(snapshot.triggerDtc.code) {
+                    DtcDictionary.lookup(snapshot.triggerDtc.code)
+                }
+                Text(triggerInfo.title, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
             HorizontalDivider(color = CockpitOutline)
             Row(modifier = Modifier.fillMaxWidth()) {

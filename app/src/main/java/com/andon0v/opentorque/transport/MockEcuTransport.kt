@@ -308,6 +308,31 @@ class MockEcuTransport(
                 if (storedDtcHexPairs.isEmpty()) "NO DATA" else formatBytes(0x42, 0x0D, 0x00, 0x58) // 88 km/h
             }
 
+            // Mode 0900 Supported Vehicle Info PIDs (0x02 VIN + 0x04 Calibration ID)
+            normalized == "0900" -> formatBytes(0x49, 0x00, 0x50, 0x00, 0x00, 0x00)
+
+            // Mode 0902 VIN (1HGCM82633A004352) in ISO 15765-4 CAN multi-frame format
+            normalized == "0902" -> {
+                val eol = if (linefeedsEnabled) "\r\n" else "\r"
+                listOf(
+                    "014",
+                    "0: ${formatBytes(0x49, 0x02, 0x01, 0x31, 0x48, 0x47)}",
+                    "1: ${formatBytes(0x43, 0x4D, 0x38, 0x32, 0x36, 0x33, 0x33)}",
+                    "2: ${formatBytes(0x41, 0x30, 0x30, 0x34, 0x33, 0x35, 0x32)}"
+                ).joinToString(eol)
+            }
+
+            // Mode 0904 Calibration ID ("OTQ-ECU-0800")
+            normalized == "0904" -> {
+                val eol = if (linefeedsEnabled) "\r\n" else "\r"
+                listOf(
+                    "013",
+                    "0: ${formatBytes(0x49, 0x04, 0x01, 0x4F, 0x54, 0x51)}",
+                    "1: ${formatBytes(0x2D, 0x45, 0x43, 0x55, 0x2D, 0x30, 0x38)}",
+                    "2: ${formatBytes(0x30, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00)}"
+                ).joinToString(eol)
+            }
+
             normalized.startsWith("01") || normalized.startsWith("02") || normalized.startsWith("09") -> "NO DATA"
 
             else -> "?"

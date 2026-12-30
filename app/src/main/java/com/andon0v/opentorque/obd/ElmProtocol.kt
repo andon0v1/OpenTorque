@@ -256,6 +256,35 @@ class ElmProtocol(
     }
 
     /**
+     * Queries Mode `0902` (17-character ASCII VIN). Returns `null` cleanly if unsupported or `NO DATA`.
+     */
+    suspend fun readVin(): String? {
+        val response = runCatching {
+            sendRawCommand(CMD_MODE09_VIN, timeoutMs = DEFAULT_MODE09_TIMEOUT_MS)
+        }.getOrNull() ?: return null
+        return Mode09Decoder.decodeVin(response)
+    }
+
+    /**
+     * Queries Mode `0904` (Calibration ID). Returns `null` cleanly if unsupported or `NO DATA`.
+     */
+    suspend fun readCalibrationId(): String? {
+        val response = runCatching {
+            sendRawCommand(CMD_MODE09_CAL_ID, timeoutMs = DEFAULT_MODE09_TIMEOUT_MS)
+        }.getOrNull() ?: return null
+        return Mode09Decoder.decodeCalibrationId(response)
+    }
+
+    /**
+     * Non-blocking best-effort query of Mode `0902` (VIN) and `0904` (Calibration ID).
+     */
+    suspend fun readVehicleEcuInfo(): VehicleEcuInfo {
+        val vin = readVin()
+        val calId = readCalibrationId()
+        return VehicleEcuInfo(vin = vin, calibrationId = calId)
+    }
+
+    /**
      * Sends Mode `04` to clear stored diagnostic trouble codes.
      * Returns `true` when the ECU acknowledges with service response `44`.
      */
@@ -319,6 +348,9 @@ class ElmProtocol(
         const val CMD_READ_PERMANENT_DTCS = "0A"
         const val CMD_CLEAR_DTCS = "04"
 
+        /** Timeout for Mode 09 multi-frame vehicle identification queries (`0902`, `0904`). */
+        const val DEFAULT_MODE09_TIMEOUT_MS = 4_000L
+
         const val CMD_FF_DTC = "020200"
         const val CMD_FF_ENGINE_LOAD = "020400"
         const val CMD_FF_COOLANT_TEMP = "020500"
@@ -326,6 +358,10 @@ class ElmProtocol(
         const val CMD_FF_LTFT_BANK_1 = "020700"
         const val CMD_FF_RPM = "020C00"
         const val CMD_FF_SPEED = "020D00"
+
+        const val CMD_MODE09_SUPPORTED = "0900"
+        const val CMD_MODE09_VIN = "0902"
+        const val CMD_MODE09_CAL_ID = "0904"
 
         fun isRetryableBusInitResponse(response: String): Boolean {
             val upper = response.uppercase(Locale.US)

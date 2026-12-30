@@ -75,6 +75,7 @@ import com.andon0v.opentorque.obd.ElmLogDirection
 import com.andon0v.opentorque.obd.ElmLogEntry
 import com.andon0v.opentorque.obd.FuelEconomyUnit
 import com.andon0v.opentorque.obd.FuelTypePreset
+import com.andon0v.opentorque.obd.PollingMode
 import com.andon0v.opentorque.obd.PressureUnit
 import com.andon0v.opentorque.obd.SpeedUnit
 import com.andon0v.opentorque.obd.TelemetryThresholds
@@ -191,12 +192,15 @@ fun SettingsScreen(
     onKeepScreenAwakeChange: (Boolean) -> Unit,
     onHideUnsupportedSensorsChange: (Boolean) -> Unit,
     onToggleGaugeVisibility: (GaugeId) -> Unit,
+    onPollingModeChange: (PollingMode) -> Unit,
     onPollingIntervalChange: (Long) -> Unit,
+    onKeepConnectedInBackgroundChange: (Boolean) -> Unit,
     onAutoConnectOnLaunchChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
     onHapticAlertsChange: (Boolean) -> Unit,
     onOpenThresholdEditor: () -> Unit,
     onAutoRecordCsvChange: (Boolean) -> Unit,
+    onOpenTripsViewer: () -> Unit,
     onGetTripShareUri: (TripFileInfo) -> Uri?,
     onClearAllTrips: () -> Unit,
     onOpenCustomPids: () -> Unit,
@@ -403,6 +407,18 @@ fun SettingsScreen(
                     Text("Reset Defaults", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
                 }
             }
+
+            if (uiState.vehicleEcuInfo.hasData) {
+                HorizontalDivider(color = CockpitOutline)
+                val vinText = uiState.vehicleEcuInfo.vin?.let { "VIN: $it" }
+                val calText = uiState.vehicleEcuInfo.calibrationId?.let { "CalID: $it" }
+                Text(
+                    text = listOfNotNull(vinText, calText).joinToString(" • "),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AccentCyan
+                )
+            }
         }
 
         // 2) Units & Cockpit Display
@@ -481,9 +497,34 @@ fun SettingsScreen(
         // 3) Polling & Connection
         SettingsSectionCard(
             badge = "3 • POLLING & CONNECTION",
-            title = "ELM327 Cadence & Auto-Connect",
-            subtitle = "Balance telemetry smoothness against clone adapter stability"
+            title = "ELM327 Cadence & Background Keep-Alive",
+            subtitle = "Adaptive Two-Tier keeps RPM & Boost responsive while rotating slow sensors"
         ) {
+            Text(
+                text = "POLLING MODE",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextMuted
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PollingMode.entries.forEach { mode ->
+                    val selected = uiState.pollingMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onPollingModeChange(mode) },
+                        label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = settingsChipColors(),
+                        border = settingsChipBorder(selected)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = CockpitOutline)
+
             Text(
                 text = "POLLING INTERVAL",
                 style = MaterialTheme.typography.labelMedium,
@@ -507,6 +548,15 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            HorizontalDivider(color = CockpitOutline)
+
+            InlineToggleRow(
+                title = "Keep Connected in Background",
+                subtitle = "Runs a connectedDevice foreground notification so telemetry & CSV logging stay alive behind navigation apps",
+                checked = uiState.keepConnectedInBackground,
+                onCheckedChange = onKeepConnectedInBackgroundChange
+            )
 
             HorizontalDivider(color = CockpitOutline)
 
@@ -564,6 +614,13 @@ fun SettingsScreen(
                 subtitle = "Automatically start a new CSV trip log after ELM327 handshake",
                 checked = uiState.autoRecordCsvOnConnect,
                 onCheckedChange = onAutoRecordCsvChange
+            )
+
+            SettingsActionRow(
+                title = "Browse & Analyze Saved Trips",
+                subtitle = "${uiState.savedTrips.size} saved trip(s) • Summary KPIs & replay charts",
+                icon = AutomotiveIcons.Folder,
+                onClick = onOpenTripsViewer
             )
 
             Row(

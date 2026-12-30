@@ -1,6 +1,8 @@
 package com.andon0v.opentorque
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -14,18 +16,14 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import com.andon0v.opentorque.logging.SessionBundleExporter
-import com.andon0v.opentorque.logging.TripCsvLogger
+import com.andon0v.opentorque.service.TelemetryForegroundService
+import com.andon0v.opentorque.service.TelemetrySessionCoordinator
 import com.andon0v.opentorque.transport.BleScanStartResult
 import com.andon0v.opentorque.transport.BleScannerHelper
-import com.andon0v.opentorque.transport.BleTransport
-import com.andon0v.opentorque.transport.BluetoothClassicTransport
 import com.andon0v.opentorque.transport.BluetoothPermissions
 import com.andon0v.opentorque.transport.BluetoothStateHelper
-import com.andon0v.opentorque.transport.MockEcuTransport
 import com.andon0v.opentorque.transport.getPairedBluetoothDevices
 import com.andon0v.opentorque.ui.AdapterTarget
-import com.andon0v.opentorque.ui.AppPreferences
 import com.andon0v.opentorque.ui.OpenTorqueApp
 import com.andon0v.opentorque.ui.ScannerViewModel
 import com.andon0v.opentorque.ui.theme.OpenTorqueTheme
@@ -43,41 +41,15 @@ class MainActivity : ComponentActivity() {
     private val appVersionName: String by lazy {
         runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull() ?: "0.7.0"
+        }.getOrNull() ?: "0.8.0"
     }
 
     private val viewModel: ScannerViewModel by viewModels {
-        val appContext = applicationContext
-        val prefs = AppPreferences(appContext)
-        val tripLogger = TripCsvLogger(appContext)
-        val bundleExporter = SessionBundleExporter(appContext)
-        val version = appVersionName
+        val coordinator = TelemetrySessionCoordinator.getInstance(applicationContext)
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val mockTransport = MockEcuTransport()
-                return ScannerViewModel(
-                    mockTransport = mockTransport,
-                    transportFactory = { target, onLog ->
-                        when (target) {
-                            AdapterTarget.MockEcu -> mockTransport
-                            is AdapterTarget.BluetoothDevice -> BluetoothClassicTransport(
-                                context = appContext,
-                                deviceAddress = target.info.address,
-                                onLog = onLog
-                            )
-                            is AdapterTarget.BleDevice -> BleTransport(
-                                context = appContext,
-                                deviceAddress = target.info.address,
-                                onLog = onLog
-                            )
-                        }
-                    },
-                    appPreferences = prefs,
-                    tripCsvLogger = tripLogger,
-                    sessionBundleExporter = bundleExporter,
-                    appVersionName = version
-                ) as T
+                return ScannerViewModel(coordinator = coordinator) as T
             }
         }
     }
@@ -109,6 +81,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Non-blocking Android 13+ notification permission launcher for the live foreground service banner.
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // No-op: if denied, telemetry & CSV recording continue uninterrupted without a visible banner.
+    }
+
     private val enableBluetoothLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -125,6 +104,9 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(carbonBarColor),
             navigationBarStyle = SystemBarStyle.dark(carbonBarColor)
         )
+
+        TelemetryForegroundService.ensureNotificationChannel(applicationContext)
+        requestNotificationsNonBlockingIfNeeded()
 
         bleScanner = BleScannerHelper(applicationContext)
         lifecycleScope.launch {
@@ -157,7 +139,9 @@ class MainActivity : ComponentActivity() {
                     onCancelReconnect = viewModel::cancelReconnect,
                     onAutoConnectOnLaunchChange = viewModel::setAutoConnectOnLaunch,
                     onAutoReconnectChange = viewModel::setAutoReconnect,
+                    onKeepConnectedInBackgroundChange = viewModel::setKeepConnectedInBackground,
                     onAutoRecordCsvChange = viewModel::setAutoRecordCsvOnConnect,
+                    onPollingModeChange = viewModel::setPollingMode,
                     onPollingIntervalChange = viewModel::setPollingIntervalMs,
                     onToggleFavoriteDevice = viewModel::toggleFavoriteDevice,
                     onSelectTarget = viewModel::selectTarget,
@@ -180,10 +164,12 @@ class MainActivity : ComponentActivity() {
                     onClearDtcs = viewModel::clearDtcs,
                     onLoadReadiness = viewModel::loadReadiness,
                     onLoadFreezeFrame = viewModel::loadFreezeFrame,
+                    onRefreshVehicleInfo = viewModel::refreshVehicleEcuInfo,
                     onExportSessionBundle = ::handleExportSessionBundle,
                     onResetMockFaults = viewModel::resetMockFaults,
                     onToggleTripRecording = viewModel::toggleTripRecording,
                     onRefreshSavedTrips = viewModel::refreshSavedTrips,
+                    onAnalyzeTripFile = viewModel::analyzeTripFile,
                     onDeleteTrip = viewModel::deleteTrip,
                     onClearAllTrips = viewModel::clearAllTrips,
                     onGetTripShareUri = viewModel::getTripShareUri,
@@ -196,6 +182,7 @@ class MainActivity : ComponentActivity() {
                     onClearRawLogs = viewModel::clearRawLogs,
                     onDisconnectAndExit = {
                         bleScanner.stopScan()
+                        TelemetryForegroundService.stop(applicationContext)
                         viewModel.disconnectAndPrepareForExit {
                             finishAndRemoveTask()
                         }
@@ -217,6 +204,14 @@ class MainActivity : ComponentActivity() {
             bleScanner.stopScan()
         }
         super.onDestroy()
+    }
+
+    private fun requestNotificationsNonBlockingIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !TelemetryForegroundService.hasPostNotificationsPermission(this)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun handleExportSessionBundle() {

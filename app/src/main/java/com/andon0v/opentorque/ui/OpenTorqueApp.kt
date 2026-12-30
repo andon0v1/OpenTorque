@@ -1,6 +1,7 @@
 package com.andon0v.opentorque.ui
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,11 +32,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.obd.DisplayUnits
+import com.andon0v.opentorque.obd.PollingMode
 import com.andon0v.opentorque.obd.TelemetryThresholds
+import com.andon0v.opentorque.obd.TripSummary
 import com.andon0v.opentorque.obd.VehicleProfile
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.components.NightHudOverlay
@@ -86,7 +95,9 @@ fun OpenTorqueApp(
     onCancelReconnect: () -> Unit,
     onAutoConnectOnLaunchChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
+    onKeepConnectedInBackgroundChange: (Boolean) -> Unit,
     onAutoRecordCsvChange: (Boolean) -> Unit,
+    onPollingModeChange: (PollingMode) -> Unit,
     onPollingIntervalChange: (Long) -> Unit,
     onToggleFavoriteDevice: (String) -> Unit,
     onSelectTarget: (AdapterTarget) -> Unit,
@@ -107,10 +118,12 @@ fun OpenTorqueApp(
     onClearDtcs: () -> Unit,
     onLoadReadiness: () -> Unit,
     onLoadFreezeFrame: () -> Unit,
+    onRefreshVehicleInfo: () -> Unit,
     onExportSessionBundle: () -> Unit,
     onResetMockFaults: () -> Unit,
     onToggleTripRecording: () -> Unit,
     onRefreshSavedTrips: () -> Unit,
+    onAnalyzeTripFile: suspend (TripFileInfo) -> TripSummary,
     onDeleteTrip: (TripFileInfo) -> Unit,
     onClearAllTrips: () -> Unit,
     onGetTripShareUri: (TripFileInfo) -> Uri?,
@@ -123,10 +136,14 @@ fun OpenTorqueApp(
     onClearRawLogs: () -> Unit,
     onDisconnectAndExit: () -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
     var showRawConsole by remember { mutableStateOf(false) }
     var showCustomPids by remember { mutableStateOf(false) }
     var showThresholdEditor by remember { mutableStateOf(false) }
+    var showTripViewer by remember { mutableStateOf(false) }
     var showManualDisclaimer by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
 
@@ -137,6 +154,7 @@ fun OpenTorqueApp(
     BackHandler(enabled = uiState.hasAcceptedDisclaimer) {
         when {
             uiState.isNightHudEnabled -> onNightHudChange(false)
+            showTripViewer -> showTripViewer = false
             showRawConsole -> showRawConsole = false
             showCustomPids -> showCustomPids = false
             showThresholdEditor -> showThresholdEditor = false
@@ -195,7 +213,7 @@ fun OpenTorqueApp(
             text = {
                 Text(
                     text = if (uiState.isConnected || uiState.isRecordingTrip) {
-                        "Active CSV trip logging will be flushed and the Bluetooth ELM327 socket will be cleanly disconnected before closing."
+                        "Active CSV trip logging will be flushed, the background telemetry service will stop, and the Bluetooth ELM327 socket will be cleanly disconnected before closing."
                     } else {
                         "Close OpenTorque now?"
                     }
@@ -221,6 +239,17 @@ fun OpenTorqueApp(
                     Text("Stay", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
                 }
             }
+        )
+    }
+
+    if (showTripViewer) {
+        TripViewerDialog(
+            trips = uiState.savedTrips,
+            displayUnits = uiState.displayUnits,
+            onAnalyzeTrip = onAnalyzeTripFile,
+            onDeleteTrip = onDeleteTrip,
+            onGetTripShareUri = onGetTripShareUri,
+            onDismiss = { showTripViewer = false }
         )
     }
 
@@ -259,6 +288,11 @@ fun OpenTorqueApp(
         },
         label = "status_dot_color"
     )
+
+    val openTripsAction: () -> Unit = {
+        onRefreshSavedTrips()
+        showTripViewer = true
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -336,128 +370,183 @@ fun OpenTorqueApp(
             }
         },
         bottomBar = {
-            Column {
-                HorizontalDivider(thickness = 1.dp, color = CockpitOutline)
-                NavigationBar(containerColor = CockpitSurface, tonalElevation = 0.dp) {
-                    val navColors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = AccentCyan,
-                        selectedTextColor = AccentCyan,
-                        indicatorColor = AccentCyanDim,
-                        unselectedIconColor = TextSecondary,
-                        unselectedTextColor = TextSecondary
-                    )
+            if (!isLandscape) {
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = CockpitOutline)
+                    NavigationBar(containerColor = CockpitSurface, tonalElevation = 0.dp) {
+                        val navColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = AccentCyan,
+                            selectedTextColor = AccentCyan,
+                            indicatorColor = AccentCyanDim,
+                            unselectedIconColor = TextSecondary,
+                            unselectedTextColor = TextSecondary
+                        )
 
-                    NavigationBarItem(
-                        selected = selectedTab == AppTab.DASHBOARD,
-                        onClick = { selectedTab = AppTab.DASHBOARD },
-                        icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
-                        label = { Text(AppTab.DASHBOARD.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                        colors = navColors
-                    )
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.DASHBOARD,
+                            onClick = { selectedTab = AppTab.DASHBOARD },
+                            icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
+                            label = { Text(AppTab.DASHBOARD.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            colors = navColors
+                        )
 
-                    NavigationBarItem(
-                        selected = selectedTab == AppTab.FAULTS,
-                        onClick = { selectedTab = AppTab.FAULTS },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (uiState.dtcs.isNotEmpty()) {
-                                        Badge(containerColor = AccentCrimson, contentColor = TextPrimary) {
-                                            Text(uiState.dtcs.size.toString())
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(AutomotiveIcons.Warning, AppTab.FAULTS.label, Modifier.size(22.dp))
-                            }
-                        },
-                        label = { Text(AppTab.FAULTS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                        colors = navColors
-                    )
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.FAULTS,
+                            onClick = { selectedTab = AppTab.FAULTS },
+                            icon = { FaultsTabIcon(dtcCount = uiState.dtcs.size) },
+                            label = { Text(AppTab.FAULTS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            colors = navColors
+                        )
 
-                    NavigationBarItem(
-                        selected = selectedTab == AppTab.CONNECTION,
-                        onClick = { selectedTab = AppTab.CONNECTION },
-                        icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
-                        label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                        colors = navColors
-                    )
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.CONNECTION,
+                            onClick = { selectedTab = AppTab.CONNECTION },
+                            icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
+                            label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            colors = navColors
+                        )
 
-                    NavigationBarItem(
-                        selected = selectedTab == AppTab.SETTINGS,
-                        onClick = { selectedTab = AppTab.SETTINGS },
-                        icon = { Icon(AutomotiveIcons.Settings, AppTab.SETTINGS.label, Modifier.size(22.dp)) },
-                        label = { Text(AppTab.SETTINGS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                        colors = navColors
-                    )
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.SETTINGS,
+                            onClick = { selectedTab = AppTab.SETTINGS },
+                            icon = { Icon(AutomotiveIcons.Settings, AppTab.SETTINGS.label, Modifier.size(22.dp)) },
+                            label = { Text(AppTab.SETTINGS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            colors = navColors
+                        )
+                    }
                 }
             }
         }
     ) { innerPadding ->
-        when (selectedTab) {
-            AppTab.DASHBOARD -> DashboardScreen(
-                uiState = uiState,
-                onConnectClick = onToggleConnection,
-                onCancelReconnect = onCancelReconnect,
-                onSelectPreset = onSelectPreset,
-                onOpenNightHud = { onNightHudChange(true) },
-                onToggleTripRecording = onToggleTripRecording,
-                onRefreshSavedTrips = onRefreshSavedTrips,
-                onDeleteTrip = onDeleteTrip,
-                onGetTripShareUri = onGetTripShareUri,
-                onToggleChartPause = onToggleChartPause,
-                modifier = Modifier.padding(innerPadding)
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (isLandscape) {
+                val railColors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = AccentCyan,
+                    selectedTextColor = AccentCyan,
+                    indicatorColor = AccentCyanDim,
+                    unselectedIconColor = TextSecondary,
+                    unselectedTextColor = TextSecondary
+                )
+                NavigationRail(
+                    containerColor = CockpitSurface,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    NavigationRailItem(
+                        selected = selectedTab == AppTab.DASHBOARD,
+                        onClick = { selectedTab = AppTab.DASHBOARD },
+                        icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
+                        label = { Text("Dash", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        colors = railColors
+                    )
+                    NavigationRailItem(
+                        selected = selectedTab == AppTab.FAULTS,
+                        onClick = { selectedTab = AppTab.FAULTS },
+                        icon = { FaultsTabIcon(dtcCount = uiState.dtcs.size) },
+                        label = { Text("Faults", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        colors = railColors
+                    )
+                    NavigationRailItem(
+                        selected = selectedTab == AppTab.CONNECTION,
+                        onClick = { selectedTab = AppTab.CONNECTION },
+                        icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
+                        label = { Text("Link", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        colors = railColors
+                    )
+                    NavigationRailItem(
+                        selected = selectedTab == AppTab.SETTINGS,
+                        onClick = { selectedTab = AppTab.SETTINGS },
+                        icon = { Icon(AutomotiveIcons.Settings, AppTab.SETTINGS.label, Modifier.size(22.dp)) },
+                        label = { Text("Prefs", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        colors = railColors
+                    )
+                }
+                VerticalDivider(thickness = 1.dp, color = CockpitOutline)
+            }
 
-            AppTab.FAULTS -> FaultScannerScreen(
-                uiState = uiState,
-                onScanClick = onScanDtcs,
-                onClearClick = onClearDtcs,
-                onLoadReadinessClick = onLoadReadiness,
-                onLoadFreezeFrameClick = onLoadFreezeFrame,
-                onExportSessionBundle = onExportSessionBundle,
-                onResetMockFaultsClick = onResetMockFaults,
-                modifier = Modifier.padding(innerPadding)
-            )
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                when (selectedTab) {
+                    AppTab.DASHBOARD -> DashboardScreen(
+                        uiState = uiState,
+                        onConnectClick = onToggleConnection,
+                        onCancelReconnect = onCancelReconnect,
+                        onSelectPreset = onSelectPreset,
+                        onOpenNightHud = { onNightHudChange(true) },
+                        onToggleTripRecording = onToggleTripRecording,
+                        onOpenTripsViewer = openTripsAction,
+                        onToggleChartPause = onToggleChartPause
+                    )
 
-            AppTab.CONNECTION -> ConnectionScreen(
-                uiState = uiState,
-                onSelectTarget = onSelectTarget,
-                onToggleConnection = onToggleConnection,
-                onCancelReconnect = onCancelReconnect,
-                onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
-                onAutoReconnectChange = onAutoReconnectChange,
-                onToggleFavoriteDevice = onToggleFavoriteDevice,
-                onRefreshDevices = onRefreshDevices,
-                onRequestPermissions = onRequestPermissions,
-                onEnableBluetooth = onEnableBluetooth,
-                onPairNewAdapter = onPairNewAdapter,
-                onToggleBleScan = onToggleBleScan,
-                modifier = Modifier.padding(innerPadding)
-            )
+                    AppTab.FAULTS -> FaultScannerScreen(
+                        uiState = uiState,
+                        onScanClick = onScanDtcs,
+                        onClearClick = onClearDtcs,
+                        onLoadReadinessClick = onLoadReadiness,
+                        onLoadFreezeFrameClick = onLoadFreezeFrame,
+                        onRefreshVehicleInfoClick = onRefreshVehicleInfo,
+                        onExportSessionBundle = onExportSessionBundle,
+                        onResetMockFaultsClick = onResetMockFaults
+                    )
 
-            AppTab.SETTINGS -> SettingsScreen(
-                uiState = uiState,
-                appVersionName = appVersionName,
-                onUpdateVehicleProfile = onUpdateVehicleProfile,
-                onUpdateDisplayUnits = onUpdateDisplayUnits,
-                onKeepScreenAwakeChange = onKeepScreenAwakeChange,
-                onHideUnsupportedSensorsChange = onHideUnsupportedSensorsChange,
-                onToggleGaugeVisibility = onToggleGaugeVisibility,
-                onPollingIntervalChange = onPollingIntervalChange,
-                onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
-                onAutoReconnectChange = onAutoReconnectChange,
-                onHapticAlertsChange = onHapticAlertsChange,
-                onOpenThresholdEditor = { showThresholdEditor = true },
-                onAutoRecordCsvChange = onAutoRecordCsvChange,
-                onGetTripShareUri = onGetTripShareUri,
-                onClearAllTrips = onClearAllTrips,
-                onOpenCustomPids = { showCustomPids = true },
-                onOpenRawConsole = { showRawConsole = true },
-                onExportSessionBundle = onExportSessionBundle,
-                onShowDisclaimer = { showManualDisclaimer = true },
-                modifier = Modifier.padding(innerPadding)
-            )
+                    AppTab.CONNECTION -> ConnectionScreen(
+                        uiState = uiState,
+                        onSelectTarget = onSelectTarget,
+                        onToggleConnection = onToggleConnection,
+                        onCancelReconnect = onCancelReconnect,
+                        onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
+                        onAutoReconnectChange = onAutoReconnectChange,
+                        onToggleFavoriteDevice = onToggleFavoriteDevice,
+                        onRefreshDevices = onRefreshDevices,
+                        onRequestPermissions = onRequestPermissions,
+                        onEnableBluetooth = onEnableBluetooth,
+                        onPairNewAdapter = onPairNewAdapter,
+                        onToggleBleScan = onToggleBleScan
+                    )
+
+                    AppTab.SETTINGS -> SettingsScreen(
+                        uiState = uiState,
+                        appVersionName = appVersionName,
+                        onUpdateVehicleProfile = onUpdateVehicleProfile,
+                        onUpdateDisplayUnits = onUpdateDisplayUnits,
+                        onKeepScreenAwakeChange = onKeepScreenAwakeChange,
+                        onHideUnsupportedSensorsChange = onHideUnsupportedSensorsChange,
+                        onToggleGaugeVisibility = onToggleGaugeVisibility,
+                        onPollingModeChange = onPollingModeChange,
+                        onPollingIntervalChange = onPollingIntervalChange,
+                        onKeepConnectedInBackgroundChange = onKeepConnectedInBackgroundChange,
+                        onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
+                        onAutoReconnectChange = onAutoReconnectChange,
+                        onHapticAlertsChange = onHapticAlertsChange,
+                        onOpenThresholdEditor = { showThresholdEditor = true },
+                        onAutoRecordCsvChange = onAutoRecordCsvChange,
+                        onOpenTripsViewer = openTripsAction,
+                        onGetTripShareUri = onGetTripShareUri,
+                        onClearAllTrips = onClearAllTrips,
+                        onOpenCustomPids = { showCustomPids = true },
+                        onOpenRawConsole = { showRawConsole = true },
+                        onExportSessionBundle = onExportSessionBundle,
+                        onShowDisclaimer = { showManualDisclaimer = true }
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun FaultsTabIcon(dtcCount: Int) {
+    BadgedBox(
+        badge = {
+            if (dtcCount > 0) {
+                Badge(containerColor = AccentCrimson, contentColor = TextPrimary) {
+                    Text(dtcCount.toString())
+                }
+            }
+        }
+    ) {
+        Icon(AutomotiveIcons.Warning, AppTab.FAULTS.label, Modifier.size(22.dp))
     }
 }
