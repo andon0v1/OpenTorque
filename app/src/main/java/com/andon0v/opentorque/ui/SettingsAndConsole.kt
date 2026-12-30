@@ -398,13 +398,22 @@ fun SettingsScreen(
                     text = baroLabel,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 TextButton(
                     onClick = { onUpdateVehicleProfile(VehicleProfile.DEFAULT) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("Reset Defaults", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Reset Defaults",
+                        color = AccentCyan,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
 
@@ -777,9 +786,21 @@ fun ThresholdEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Alert Thresholds", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                    Text(
+                        text = "Alert Thresholds",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
                     TextButton(onClick = { draft = TelemetryThresholds() }) {
-                        Text("Reset Defaults", color = AccentAmber)
+                        Text(
+                            text = "Reset Defaults",
+                            color = AccentAmber,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
@@ -1092,8 +1113,22 @@ fun CustomPidsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Custom PIDs (JSON)", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                    TextButton(onClick = onDismiss) { Text("Close", color = AccentCyan) }
+                    Text(
+                        text = "Custom PIDs (JSON)",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = "Close",
+                            color = AccentCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
 
                 Text(
@@ -1136,7 +1171,7 @@ fun CustomPidsDialog(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, CockpitOutline)
                     ) {
-                        Text("Sample", color = AccentAmber, style = MaterialTheme.typography.labelLarge)
+                        Text("Sample", color = AccentAmber, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -1149,7 +1184,7 @@ fun CustomPidsDialog(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, CockpitOutline)
                     ) {
-                        Text("Copy", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                        Text("Copy", color = AccentCyan, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
 
                     Button(
@@ -1170,7 +1205,7 @@ fun CustomPidsDialog(
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Validate & Save", style = MaterialTheme.typography.labelLarge)
+                        Text("Validate & Save", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1218,7 +1253,11 @@ fun RawConsoleDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "ELM327 Raw Console",
                             style = MaterialTheme.typography.titleLarge,
@@ -1231,7 +1270,13 @@ fun RawConsoleDialog(
                         )
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("Close", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = "Close",
+                            color = AccentCyan,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
@@ -1297,7 +1342,9 @@ fun RawConsoleDialog(
                         Text(
                             text = if (copiedNotice) "Copied" else "Copy",
                             color = AccentCyan,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -1320,7 +1367,7 @@ fun RawConsoleDialog(
                     ) {
                         Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share", style = MaterialTheme.typography.labelLarge)
+                        Text("Share", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -1339,7 +1386,9 @@ fun RawConsoleDialog(
                         Text(
                             text = "Clear",
                             color = if (logs.isNotEmpty()) AccentCrimson else TextMuted,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

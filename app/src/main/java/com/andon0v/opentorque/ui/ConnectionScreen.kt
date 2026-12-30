@@ -340,7 +340,13 @@ fun ConnectionScreen(
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             TextButton(onClick = { searchQuery = "" }) {
-                                Text("Clear", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = "Clear",
+                                    color = AccentCyan,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     },
@@ -425,7 +431,10 @@ fun ConnectionScreen(
                 Text(
                     text = "BLE 4.0 ADAPTERS",
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
+                    color = TextMuted,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
 
                 TextButton(
@@ -439,7 +448,13 @@ fun ConnectionScreen(
                             color = AccentAmber
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Stop Scan", style = MaterialTheme.typography.labelLarge, color = AccentAmber)
+                        Text(
+                            text = "Stop Scan",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AccentAmber,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     } else {
                         Icon(
                             imageVector = AutomotiveIcons.Scan,
@@ -448,7 +463,13 @@ fun ConnectionScreen(
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Scan BLE", style = MaterialTheme.typography.labelLarge, color = AccentCyan)
+                        Text(
+                            text = "Scan BLE",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AccentCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -511,7 +532,10 @@ fun ConnectionScreen(
                 Text(
                     text = "PAIRED BLUETOOTH CLASSIC (SPP)",
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
+                    color = TextMuted,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
 
                 TextButton(
@@ -525,7 +549,13 @@ fun ConnectionScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Refresh", style = MaterialTheme.typography.labelLarge, color = AccentCyan)
+                    Text(
+                        text = "Refresh",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = AccentCyan,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -652,7 +682,13 @@ fun ReconnectStatusPill(
                 )
             }
             TextButton(onClick = onCancel) {
-                Text("Cancel", color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "Cancel",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

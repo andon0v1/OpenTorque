@@ -164,7 +164,11 @@ fun TelemetryChartCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text(
                         text = "LIVE TELEMETRY CHART",
                         style = MaterialTheme.typography.labelMedium,
@@ -191,7 +195,9 @@ fun TelemetryChartCard(
                     Text(
                         text = if (isPaused) "Resume" else "Pause",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isPaused) AccentAmber else AccentCyan
+                        color = if (isPaused) AccentAmber else AccentCyan,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

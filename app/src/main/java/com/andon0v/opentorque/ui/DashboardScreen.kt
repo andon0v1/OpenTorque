@@ -565,7 +565,13 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 modifier = Modifier.height(34.dp)
             ) {
-                Text("Night HUD", style = MaterialTheme.typography.labelMedium, color = AccentAmber)
+                Text(
+                    text = "Night HUD",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AccentAmber,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
@@ -897,7 +903,9 @@ private fun TripRecordingBar(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -944,7 +952,13 @@ private fun TripRecordingBar(
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Trips (${uiState.savedTrips.size})", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                    Text(
+                        text = "Trips (${uiState.savedTrips.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
 
                 Button(
@@ -962,7 +976,9 @@ private fun TripRecordingBar(
                 ) {
                     Text(
                         text = if (uiState.isRecordingTrip) "Stop" else "Record",
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

@@ -489,7 +489,10 @@ private fun VehicleEcuInfoCard(
                     text = "VEHICLE ECU INFO (MODE 09)",
                     style = MaterialTheme.typography.labelMedium,
                     color = AccentCyan,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 if (isLoading) {
                     CircularProgressIndicator(
@@ -502,7 +505,13 @@ private fun VehicleEcuInfoCard(
                         onClick = onRefresh,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
-                        Text("Refresh", style = MaterialTheme.typography.labelMedium, color = AccentCyan)
+                        Text(
+                            text = "Refresh",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AccentCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -625,7 +634,11 @@ private fun OfflineDtcLookupDialog(onDismiss: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text("Offline DTC Dictionary", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         Text(
                             text = "${DtcDictionary.indexedCount} SAE J2012 codes + OEM subsystem fallback",
@@ -634,7 +647,13 @@ private fun OfflineDtcLookupDialog(onDismiss: () -> Unit) {
                         )
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("Close", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = "Close",
+                            color = AccentCyan,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
@@ -743,7 +762,11 @@ private fun ReadinessMonitorsCard(status: ReadinessStatus) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text("Readiness Monitors (0101)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Text(status.ignitionType.label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 }
@@ -757,7 +780,9 @@ private fun ReadinessMonitorsCard(status: ReadinessStatus) {
                         text = if (status.milOn) "MIL ON (${status.dtcCount})" else "MIL OFF",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (status.milOn) AccentCrimson else AccentEmerald
+                        color = if (status.milOn) AccentCrimson else AccentEmerald,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -994,6 +1019,9 @@ private fun FreezeFrameCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1017,7 +1045,9 @@ private fun FreezeFrameCard(
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = AccentAmber
+                            color = AccentAmber,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

@@ -168,7 +168,11 @@ fun TripViewerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
                             Text("Saved Trips", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             Text(
                                 text = "${trips.size} recorded trip(s) • Tap any trip to inspect replay chart",
@@ -177,7 +181,13 @@ fun TripViewerDialog(
                             )
                         }
                         TextButton(onClick = onDismiss) {
-                            Text("Close", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = "Close",
+                                color = AccentCyan,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
@@ -323,7 +333,13 @@ private fun TripDetailContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("← All Trips", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "← All Trips",
+                    color = AccentCyan,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
             Text(
                 text = trip.fileName,
@@ -601,7 +617,7 @@ private fun TripDetailContent(
             ) {
                 Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Share CSV", style = MaterialTheme.typography.labelLarge)
+                Text("Share CSV", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
             }
 
             OutlinedButton(
@@ -613,7 +629,7 @@ private fun TripDetailContent(
             ) {
                 Icon(imageVector = AutomotiveIcons.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Delete Trip", style = MaterialTheme.typography.labelLarge)
+                Text("Delete Trip", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
             }
         }
     }
