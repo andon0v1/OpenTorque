@@ -1,4 +1,4 @@
-﻿name: Android CI
+name: Android CI
 
 on:
   push:
@@ -99,14 +99,14 @@ jobs:
 
     steps:
       - name: Download debug APK artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: app-debug-apk
           path: release-assets
 
       - name: Download signed release APK artifact (if built)
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: app-release-apk
           path: release-assets
