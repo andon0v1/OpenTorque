@@ -59,6 +59,12 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+        error += setOf("MissingPermission", "ExportedContentProvider", "HardcodedDebugMode")
+    }
 }
 
 dependencies {
