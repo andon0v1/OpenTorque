@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -86,6 +89,7 @@ private data class TelemetryCardSpec(
     val accentColor: Color,
     val alertLevel: AlertLevel = AlertLevel.NORMAL,
     val progress: Float? = null,
+    val peakProgress: Float? = null,
     val peakText: String? = null,
     val supported: Boolean = true
 )
@@ -97,6 +101,8 @@ fun DashboardScreen(
     onCancelReconnect: () -> Unit,
     onSelectPreset: (CockpitPreset) -> Unit,
     onOpenNightHud: () -> Unit,
+    onResetPeaks: () -> Unit,
+    onResetPerformanceTimers: () -> Unit,
     onToggleTripRecording: () -> Unit,
     onOpenTripsViewer: () -> Unit,
     onToggleChartPause: () -> Unit,
@@ -179,6 +185,7 @@ fun DashboardScreen(
                     unit = units.pressure.symbol,
                     accentColor = boostColor,
                     progress = derived.boostBar?.let { ((it + 0.8) / 1.8).toFloat().coerceIn(0f, 1f) },
+                    peakProgress = uiState.peaks.boostBar.max?.let { ((it + 0.8) / 1.8).toFloat().coerceIn(0f, 1f) },
                     peakText = boostPeakText ?: mapSubtitle,
                     supported = uiState.isPidSupported(PidDecoder.PID_INTAKE_MAP)
                 )
@@ -559,6 +566,22 @@ fun DashboardScreen(
             }
 
             OutlinedButton(
+                onClick = onResetPeaks,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CockpitOutline),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(34.dp)
+            ) {
+                Text(
+                    text = "Reset Peaks",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AccentCyan,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            OutlinedButton(
                 onClick = onOpenNightHud,
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.7f)),
@@ -573,6 +596,21 @@ fun DashboardScreen(
                     softWrap = false
                 )
             }
+        }
+
+        val rpmPeakValue = uiState.peaks.rpm.max?.toFloat()
+        val speedPeakValue = uiState.peaks.speedKmh.max?.let {
+            ObdUnitConverter.convertSpeed(it.roundToInt(), units.speed).toFloat()
+        }
+        val coolantPeakValue = uiState.peaks.coolantTempC.max?.let {
+            ObdUnitConverter.convertTemp(it.roundToInt(), units.temp).toFloat()
+        }
+        val isShiftWarningActive = uiState.shiftLightEnabled &&
+            (uiState.rpm ?: 0.0) >= uiState.shiftRpmThreshold
+        val rpmWarningFraction = if (uiState.shiftLightEnabled) {
+            (uiState.shiftRpmThreshold / 7000f).coerceIn(0.35f, 0.98f)
+        } else {
+            0.78f
         }
 
         // Hero Arc Gauges — side-by-side 3-up cockpit strip in Landscape, hero + 2-up in Portrait
@@ -592,7 +630,9 @@ fun DashboardScreen(
                             minValue = 0f,
                             maxValue = 7000f,
                             accentColor = AccentCyan,
-                            warningFraction = 0.78f,
+                            peakValue = rpmPeakValue,
+                            isShiftWarningActive = isShiftWarningActive,
+                            warningFraction = rpmWarningFraction,
                             warningColor = AccentCrimson,
                             subtitle = rpmPeakText ?: uiState.vehicleProfile.name,
                             gaugeSize = 152.dp,
@@ -612,6 +652,7 @@ fun DashboardScreen(
                             minValue = 0f,
                             maxValue = if (units.speed == SpeedUnit.MPH) 140f else 220f,
                             accentColor = AccentCyan,
+                            peakValue = speedPeakValue,
                             warningFraction = 0.75f,
                             warningColor = AccentAmber,
                             subtitle = speedPeakText ?: "Vehicle sensor",
@@ -632,6 +673,7 @@ fun DashboardScreen(
                             minValue = if (units.temp == TempUnit.FAHRENHEIT) 100f else 40f,
                             maxValue = if (units.temp == TempUnit.FAHRENHEIT) 265f else 130f,
                             accentColor = coolantColor,
+                            peakValue = coolantPeakValue,
                             warningFraction = 0.69f,
                             warningColor = AccentCrimson,
                             subtitle = coolantPeakText ?: coolantStatus,
@@ -655,7 +697,9 @@ fun DashboardScreen(
                     minValue = 0f,
                     maxValue = 7000f,
                     accentColor = AccentCyan,
-                    warningFraction = 0.78f,
+                    peakValue = rpmPeakValue,
+                    isShiftWarningActive = isShiftWarningActive,
+                    warningFraction = rpmWarningFraction,
                     warningColor = AccentCrimson,
                     subtitle = rpmPeakText ?: if (uiState.isConnected) uiState.vehicleProfile.name else "Not connected",
                     gaugeSize = 224.dp,
@@ -681,6 +725,7 @@ fun DashboardScreen(
                             minValue = 0f,
                             maxValue = if (units.speed == SpeedUnit.MPH) 140f else 220f,
                             accentColor = AccentCyan,
+                            peakValue = speedPeakValue,
                             warningFraction = 0.75f,
                             warningColor = AccentAmber,
                             subtitle = speedPeakText ?: "Vehicle sensor",
@@ -700,6 +745,7 @@ fun DashboardScreen(
                             minValue = if (units.temp == TempUnit.FAHRENHEIT) 100f else 40f,
                             maxValue = if (units.temp == TempUnit.FAHRENHEIT) 265f else 130f,
                             accentColor = coolantColor,
+                            peakValue = coolantPeakValue,
                             warningFraction = 0.69f,
                             warningColor = AccentCrimson,
                             subtitle = coolantPeakText ?: coolantStatus,
@@ -711,6 +757,15 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+
+        // Performance Acceleration & Roll-On Timers Card (0-100 / 0-60 & 80-120 / 50-75)
+        if (uiState.shouldDisplayGauge(GaugeId.PERFORMANCE_TIMERS)) {
+            PerformanceTimerCard(
+                snapshot = uiState.performanceTimers,
+                displayUnits = units,
+                onReset = onResetPerformanceTimers
+            )
         }
 
         // Dense Adaptive Telemetry Grid (2 columns in Portrait, 3 or 4 columns in Landscape)
@@ -849,6 +904,7 @@ private fun TelemetryCardGrid(
                         accentColor = spec.accentColor,
                         alertLevel = spec.alertLevel,
                         progress = spec.progress,
+                        peakProgress = spec.peakProgress,
                         peakText = spec.peakText,
                         supported = spec.supported,
                         modifier = Modifier.weight(1f)
@@ -995,6 +1051,7 @@ private fun CompactTelemetryCard(
     accentColor: Color,
     alertLevel: AlertLevel,
     progress: Float?,
+    peakProgress: Float?,
     peakText: String?,
     supported: Boolean,
     modifier: Modifier = Modifier
@@ -1072,15 +1129,35 @@ private fun CompactTelemetryCard(
                 }
 
                 if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = { progress },
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = accentColor,
-                        trackColor = CockpitSurfaceHigh
-                    )
+                            .height(9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = accentColor,
+                            trackColor = CockpitSurfaceHigh
+                        )
+                        if (peakProgress != null) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val peakX = (size.width * peakProgress.coerceIn(0f, 1f))
+                                    .coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+                                drawLine(
+                                    color = AccentAmber,
+                                    start = Offset(peakX, 0f),
+                                    end = Offset(peakX, size.height),
+                                    strokeWidth = 2.5.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (peakText != null) {

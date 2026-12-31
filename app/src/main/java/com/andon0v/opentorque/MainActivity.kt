@@ -22,6 +22,8 @@ import com.andon0v.opentorque.transport.BleScanStartResult
 import com.andon0v.opentorque.transport.BleScannerHelper
 import com.andon0v.opentorque.transport.BluetoothPermissions
 import com.andon0v.opentorque.transport.BluetoothStateHelper
+import com.andon0v.opentorque.transport.UsbSerialDeviceInfo
+import com.andon0v.opentorque.transport.UsbSerialHelper
 import com.andon0v.opentorque.transport.getPairedBluetoothDevices
 import com.andon0v.opentorque.ui.AdapterTarget
 import com.andon0v.opentorque.ui.OpenTorqueApp
@@ -41,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private val appVersionName: String by lazy {
         runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull() ?: "0.8.0"
+        }.getOrNull() ?: "0.9.0"
     }
 
     private val viewModel: ScannerViewModel by viewModels {
@@ -123,6 +125,7 @@ class MainActivity : ComponentActivity() {
         if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
             refreshPairedDevices(requestIfMissing = false)
         }
+        refreshUsbDevices()
 
         viewModel.attemptStartupAutoConnectIfEligible(
             hasConnectPermission = BluetoothPermissions.hasConnectPermission(this),
@@ -145,6 +148,19 @@ class MainActivity : ComponentActivity() {
                     onPollingIntervalChange = viewModel::setPollingIntervalMs,
                     onToggleFavoriteDevice = viewModel::toggleFavoriteDevice,
                     onSelectTarget = viewModel::selectTarget,
+                    onUpdateWifiEndpoint = { host, port, selectNow ->
+                        viewModel.updateWifiEndpoint(host, port, selectNow)
+                    },
+                    onConnectWifi = { host, port ->
+                        viewModel.updateWifiEndpoint(host, port, selectImmediately = true)
+                        if (!viewModel.uiState.value.isConnected) {
+                            bleScanner.stopScan()
+                            viewModel.connect()
+                        }
+                    },
+                    onRefreshUsbDevices = ::refreshUsbDevices,
+                    onSelectUsbBaudRate = viewModel::setUsbBaudRateOption,
+                    onConnectUsbDevice = ::handleConnectUsbDevice,
                     onRefreshDevices = { refreshPairedDevices(requestIfMissing = true) },
                     onRequestPermissions = {
                         requestBluetoothPermissions(connectAfter = false, enableBtAfter = false, bleScanAfter = false)
@@ -155,10 +171,14 @@ class MainActivity : ComponentActivity() {
                     onToggleChartPause = viewModel::toggleChartPaused,
                     onSelectPreset = viewModel::setPreset,
                     onToggleGaugeVisibility = viewModel::toggleGaugeVisibility,
+                    onResetPeaks = viewModel::resetPeaks,
+                    onResetPerformanceTimers = viewModel::resetPerformanceTimers,
                     onNightHudChange = viewModel::setNightHudEnabled,
                     onUpdateVehicleProfile = viewModel::updateVehicleProfile,
                     onUpdateDisplayUnits = viewModel::updateDisplayUnits,
                     onUpdateThresholds = viewModel::updateThresholds,
+                    onShiftLightEnabledChange = viewModel::setShiftLightEnabled,
+                    onShiftRpmThresholdChange = viewModel::setShiftRpmThreshold,
                     onHapticAlertsChange = viewModel::setHapticAlertsEnabled,
                     onScanDtcs = viewModel::scanDtcs,
                     onClearDtcs = viewModel::clearDtcs,
@@ -197,6 +217,7 @@ class MainActivity : ComponentActivity() {
         if (BluetoothPermissions.hasAllRequiredPermissions(this)) {
             refreshPairedDevices(requestIfMissing = false)
         }
+        refreshUsbDevices()
     }
 
     override fun onDestroy() {
@@ -227,17 +248,72 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshUsbDevices() {
+        val supported = UsbSerialHelper.isUsbHostSupported(this)
+        val devices = if (supported) UsbSerialHelper.discoverDevices(this) else emptyList()
+        viewModel.updateUsbDevices(devices = devices, isSupported = supported)
+    }
+
+    private fun handleConnectUsbDevice(info: UsbSerialDeviceInfo) {
+        viewModel.selectTarget(AdapterTarget.UsbSerial(info))
+        if (UsbSerialHelper.hasPermission(this, info)) {
+            bleScanner.stopScan()
+            viewModel.connect()
+        } else {
+            UsbSerialHelper.requestPermission(this, info) { granted ->
+                runOnUiThread {
+                    refreshUsbDevices()
+                    if (granted) {
+                        bleScanner.stopScan()
+                        viewModel.connect()
+                    } else {
+                        viewModel.onUsbPermissionDenied(info.displayName)
+                    }
+                }
+            }
+        }
+    }
+
     private fun handleToggleConnection() {
         val state = viewModel.uiState.value
-        val needsBluetoothPermission = !state.isConnected &&
-            state.selectedTarget !is AdapterTarget.MockEcu &&
-            !BluetoothPermissions.hasConnectPermission(this)
-
-        if (needsBluetoothPermission) {
-            requestBluetoothPermissions(connectAfter = true, enableBtAfter = false, bleScanAfter = false)
-        } else {
-            if (!state.isConnected) bleScanner.stopScan()
+        if (state.isConnected || state.isBusyConnecting) {
             viewModel.toggleConnection()
+            return
+        }
+
+        when (val target = state.selectedTarget) {
+            is AdapterTarget.UsbSerial -> {
+                if (UsbSerialHelper.hasPermission(this, target.info)) {
+                    bleScanner.stopScan()
+                    viewModel.toggleConnection()
+                } else {
+                    UsbSerialHelper.requestPermission(this, target.info) { granted ->
+                        runOnUiThread {
+                            refreshUsbDevices()
+                            if (granted) {
+                                bleScanner.stopScan()
+                                viewModel.connect()
+                            } else {
+                                viewModel.onUsbPermissionDenied(target.info.displayName)
+                            }
+                        }
+                    }
+                }
+            }
+
+            is AdapterTarget.BluetoothDevice, is AdapterTarget.BleDevice -> {
+                if (!BluetoothPermissions.hasConnectPermission(this)) {
+                    requestBluetoothPermissions(connectAfter = true, enableBtAfter = false, bleScanAfter = false)
+                } else {
+                    bleScanner.stopScan()
+                    viewModel.toggleConnection()
+                }
+            }
+
+            AdapterTarget.MockEcu, is AdapterTarget.WifiTcp -> {
+                bleScanner.stopScan()
+                viewModel.toggleConnection()
+            }
         }
     }
 

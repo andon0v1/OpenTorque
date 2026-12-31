@@ -9,6 +9,7 @@ import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.ElmLogEntry
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
+import com.andon0v.opentorque.obd.PerformanceTimerSnapshot
 import com.andon0v.opentorque.obd.PollingMode
 import com.andon0v.opentorque.obd.ReadinessStatus
 import com.andon0v.opentorque.obd.ReconnectBackoff
@@ -20,6 +21,9 @@ import com.andon0v.opentorque.service.TelemetrySessionCoordinator
 import com.andon0v.opentorque.transport.BleDeviceInfo
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.PairedDevicesResult
+import com.andon0v.opentorque.transport.UsbBaudRateOption
+import com.andon0v.opentorque.transport.UsbSerialDeviceInfo
+import com.andon0v.opentorque.transport.WifiTcpTransport
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ConnectionState {
@@ -33,6 +37,8 @@ sealed interface AdapterTarget {
     data object MockEcu : AdapterTarget
     data class BluetoothDevice(val info: BluetoothDeviceInfo) : AdapterTarget
     data class BleDevice(val info: BleDeviceInfo) : AdapterTarget
+    data class WifiTcp(val host: String, val port: Int) : AdapterTarget
+    data class UsbSerial(val info: UsbSerialDeviceInfo) : AdapterTarget
 }
 
 enum class BluetoothListState {
@@ -121,10 +127,13 @@ data class ScannerUiState(
     val widebandVoltageV: Double? = null,
     // Derived / virtual telemetry (zero extra OBD requests)
     val derived: DerivedTelemetrySnapshot = DerivedTelemetrySnapshot(),
+    val performanceTimers: PerformanceTimerSnapshot = PerformanceTimerSnapshot(),
     val vehicleProfile: VehicleProfile = VehicleProfile.DEFAULT,
     val peaks: TelemetryPeaks = TelemetryPeaks(),
-    // Threshold warnings & haptics
+    // Threshold warnings, shift light & haptics
     val thresholds: TelemetryThresholds = TelemetryThresholds(),
+    val shiftLightEnabled: Boolean = false,
+    val shiftRpmThreshold: Int = AppPreferences.DEFAULT_SHIFT_RPM_THRESHOLD,
     val hapticAlertsEnabled: Boolean = true,
     val alertPulseToken: Long = 0L,
     // Scrolling chart history
@@ -156,13 +165,18 @@ data class ScannerUiState(
     val tripSampleCount: Int = 0,
     val savedTrips: List<TripFileInfo> = emptyList(),
     val tripStatusMessage: String? = null,
-    // Bluetooth Classic & BLE + Favorites
+    // Bluetooth Classic & BLE + Favorites + Wi-Fi TCP + USB Serial (OTG)
     val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
     val bluetoothState: BluetoothListState = BluetoothListState.NOT_LOADED,
     val bleDevices: List<BleDeviceInfo> = emptyList(),
     val isBleScanning: Boolean = false,
     val bleScanError: String? = null,
     val favoriteDeviceAddresses: Set<String> = emptySet(),
+    val wifiHost: String = WifiTcpTransport.DEFAULT_HOST,
+    val wifiPort: Int = WifiTcpTransport.DEFAULT_PORT,
+    val usbDevices: List<UsbSerialDeviceInfo> = emptyList(),
+    val usbBaudRateOption: UsbBaudRateOption = UsbBaudRateOption.AUTO,
+    val isUsbHostSupported: Boolean = true,
     // Preferences & raw console
     val mockHasFaults: Boolean = true,
     val hasAcceptedDisclaimer: Boolean = true,
@@ -180,11 +194,16 @@ data class ScannerUiState(
     val isMockTransport: Boolean
         get() = selectedTarget is AdapterTarget.MockEcu
 
+    val requiresBluetoothPermission: Boolean
+        get() = selectedTarget is AdapterTarget.BluetoothDevice || selectedTarget is AdapterTarget.BleDevice
+
     val activeTargetName: String
         get() = when (val target = selectedTarget) {
             AdapterTarget.MockEcu -> "Mock ECU"
             is AdapterTarget.BluetoothDevice -> target.info.name
             is AdapterTarget.BleDevice -> target.info.name
+            is AdapterTarget.WifiTcp -> "Wi-Fi ${target.host}:${target.port}"
+            is AdapterTarget.UsbSerial -> target.info.displayName
         }
 
     val activeTargetAddress: String?
@@ -192,6 +211,8 @@ data class ScannerUiState(
             AdapterTarget.MockEcu -> null
             is AdapterTarget.BluetoothDevice -> target.info.address
             is AdapterTarget.BleDevice -> target.info.address
+            is AdapterTarget.WifiTcp -> "${target.host}:${target.port}"
+            is AdapterTarget.UsbSerial -> target.info.stableId
         }
 
     val shouldKeepScreenOn: Boolean
@@ -237,7 +258,17 @@ class ScannerViewModel(
     fun setPollingIntervalMs(intervalMs: Long) = coordinator.setPollingIntervalMs(intervalMs)
     fun setPollingMode(mode: PollingMode) = coordinator.setPollingMode(mode)
     fun setHapticAlertsEnabled(enabled: Boolean) = coordinator.setHapticAlertsEnabled(enabled)
+    fun setShiftLightEnabled(enabled: Boolean) = coordinator.setShiftLightEnabled(enabled)
+    fun setShiftRpmThreshold(rpm: Int) = coordinator.setShiftRpmThreshold(rpm)
+    fun resetPeaks() = coordinator.resetPeaks()
+    fun resetPerformanceTimers() = coordinator.resetPerformanceTimers()
     fun toggleFavoriteDevice(address: String) = coordinator.toggleFavoriteDevice(address)
+    fun updateWifiEndpoint(host: String, port: Int, selectImmediately: Boolean = false) =
+        coordinator.updateWifiEndpoint(host, port, selectImmediately)
+    fun setUsbBaudRateOption(option: UsbBaudRateOption) = coordinator.setUsbBaudRateOption(option)
+    fun updateUsbDevices(devices: List<UsbSerialDeviceInfo>, isSupported: Boolean = true) =
+        coordinator.updateUsbDevices(devices, isSupported)
+    fun onUsbPermissionDenied(deviceName: String) = coordinator.onUsbPermissionDenied(deviceName)
     fun updateThresholds(thresholds: TelemetryThresholds) = coordinator.updateThresholds(thresholds)
     fun updateVehicleProfile(profile: VehicleProfile) = coordinator.updateVehicleProfile(profile)
     fun updateDisplayUnits(units: DisplayUnits) = coordinator.updateDisplayUnits(units)
@@ -285,7 +316,7 @@ class ScannerViewModel(
     fun resetMockFaults() = coordinator.resetMockFaults()
 
     override fun onCleared() {
-        // Keep the Bluetooth socket & CSV recorder alive when keepConnectedInBackground is enabled.
+        // Keep the active transport & CSV recorder alive when keepConnectedInBackground is enabled.
         // If disabled, tear down cleanly when the Activity/ViewModel is destroyed.
         if (!uiState.value.keepConnectedInBackground && uiState.value.isConnected) {
             coordinator.disconnect()

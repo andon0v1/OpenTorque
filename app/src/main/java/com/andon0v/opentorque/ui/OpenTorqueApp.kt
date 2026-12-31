@@ -65,6 +65,8 @@ import com.andon0v.opentorque.obd.PollingMode
 import com.andon0v.opentorque.obd.TelemetryThresholds
 import com.andon0v.opentorque.obd.TripSummary
 import com.andon0v.opentorque.obd.VehicleProfile
+import com.andon0v.opentorque.transport.UsbBaudRateOption
+import com.andon0v.opentorque.transport.UsbSerialDeviceInfo
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.components.NightHudOverlay
 import com.andon0v.opentorque.ui.theme.AccentAmber
@@ -101,6 +103,11 @@ fun OpenTorqueApp(
     onPollingIntervalChange: (Long) -> Unit,
     onToggleFavoriteDevice: (String) -> Unit,
     onSelectTarget: (AdapterTarget) -> Unit,
+    onUpdateWifiEndpoint: (host: String, port: Int, selectNow: Boolean) -> Unit,
+    onConnectWifi: (host: String, port: Int) -> Unit,
+    onRefreshUsbDevices: () -> Unit,
+    onSelectUsbBaudRate: (UsbBaudRateOption) -> Unit,
+    onConnectUsbDevice: (UsbSerialDeviceInfo) -> Unit,
     onRefreshDevices: () -> Unit,
     onRequestPermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
@@ -109,10 +116,14 @@ fun OpenTorqueApp(
     onToggleChartPause: () -> Unit,
     onSelectPreset: (CockpitPreset) -> Unit,
     onToggleGaugeVisibility: (GaugeId) -> Unit,
+    onResetPeaks: () -> Unit,
+    onResetPerformanceTimers: () -> Unit,
     onNightHudChange: (Boolean) -> Unit,
     onUpdateVehicleProfile: (VehicleProfile) -> Unit,
     onUpdateDisplayUnits: (DisplayUnits) -> Unit,
     onUpdateThresholds: (TelemetryThresholds) -> Unit,
+    onShiftLightEnabledChange: (Boolean) -> Unit,
+    onShiftRpmThresholdChange: (Int) -> Unit,
     onHapticAlertsChange: (Boolean) -> Unit,
     onScanDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
@@ -401,7 +412,7 @@ fun OpenTorqueApp(
                         NavigationBarItem(
                             selected = selectedTab == AppTab.CONNECTION,
                             onClick = { selectedTab = AppTab.CONNECTION },
-                            icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
+                            icon = { Icon(AutomotiveIcons.ConnectionHub, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
                             label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                             colors = navColors
                         )
@@ -452,7 +463,7 @@ fun OpenTorqueApp(
                     NavigationRailItem(
                         selected = selectedTab == AppTab.CONNECTION,
                         onClick = { selectedTab = AppTab.CONNECTION },
-                        icon = { Icon(AutomotiveIcons.Bluetooth, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
+                        icon = { Icon(AutomotiveIcons.ConnectionHub, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
                         label = { Text("Link", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                         colors = railColors
                     )
@@ -475,6 +486,8 @@ fun OpenTorqueApp(
                         onCancelReconnect = onCancelReconnect,
                         onSelectPreset = onSelectPreset,
                         onOpenNightHud = { onNightHudChange(true) },
+                        onResetPeaks = onResetPeaks,
+                        onResetPerformanceTimers = onResetPerformanceTimers,
                         onToggleTripRecording = onToggleTripRecording,
                         onOpenTripsViewer = openTripsAction,
                         onToggleChartPause = onToggleChartPause
@@ -494,6 +507,11 @@ fun OpenTorqueApp(
                     AppTab.CONNECTION -> ConnectionScreen(
                         uiState = uiState,
                         onSelectTarget = onSelectTarget,
+                        onUpdateWifiEndpoint = onUpdateWifiEndpoint,
+                        onConnectWifi = onConnectWifi,
+                        onRefreshUsbDevices = onRefreshUsbDevices,
+                        onSelectUsbBaudRate = onSelectUsbBaudRate,
+                        onConnectUsbDevice = onConnectUsbDevice,
                         onToggleConnection = onToggleConnection,
                         onCancelReconnect = onCancelReconnect,
                         onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
@@ -520,6 +538,8 @@ fun OpenTorqueApp(
                         onAutoConnectOnLaunchChange = onAutoConnectOnLaunchChange,
                         onAutoReconnectChange = onAutoReconnectChange,
                         onHapticAlertsChange = onHapticAlertsChange,
+                        onShiftLightEnabledChange = onShiftLightEnabledChange,
+                        onShiftRpmThresholdChange = onShiftRpmThresholdChange,
                         onOpenThresholdEditor = { showThresholdEditor = true },
                         onAutoRecordCsvChange = onAutoRecordCsvChange,
                         onOpenTripsViewer = openTripsAction,

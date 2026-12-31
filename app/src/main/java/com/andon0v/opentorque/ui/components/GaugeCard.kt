@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.ui.theme.AccentAmber
+import com.andon0v.opentorque.ui.theme.AccentCrimson
+import com.andon0v.opentorque.ui.theme.AccentCrimsonDim
 import com.andon0v.opentorque.ui.theme.CockpitOutline
 import com.andon0v.opentorque.ui.theme.CockpitSurface
 import com.andon0v.opentorque.ui.theme.CockpitSurfaceHigh
@@ -55,6 +58,8 @@ fun ArcGaugeCard(
     maxValue: Float,
     accentColor: Color,
     modifier: Modifier = Modifier,
+    peakValue: Float? = null,
+    isShiftWarningActive: Boolean = false,
     warningFraction: Float? = null,
     warningColor: Color = accentColor,
     subtitle: String? = null,
@@ -69,6 +74,12 @@ fun ArcGaugeCard(
         ((value - minValue) / (maxValue - minValue)).coerceIn(0f, 1f)
     }
 
+    val peakFraction = if (peakValue == null || maxValue <= minValue) {
+        null
+    } else {
+        ((peakValue - minValue) / (maxValue - minValue)).coerceIn(0f, 1f)
+    }
+
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = spring(
@@ -78,11 +89,15 @@ fun ArcGaugeCard(
         label = "gauge_fraction_$title"
     )
 
+    val effectiveContainerColor = if (isShiftWarningActive) AccentCrimsonDim else CockpitSurface
+    val effectiveBorderColor = if (isShiftWarningActive) AccentCrimson else CockpitOutline
+    val effectiveBorderWidth = if (isShiftWarningActive) 2.dp else 1.dp
+
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = CockpitSurface),
-        border = BorderStroke(1.dp, CockpitOutline)
+        colors = CardDefaults.cardColors(containerColor = effectiveContainerColor),
+        border = BorderStroke(effectiveBorderWidth, effectiveBorderColor)
     ) {
         Column(
             modifier = Modifier
@@ -98,13 +113,14 @@ fun ArcGaugeCard(
                 Text(
                     text = title.uppercase(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary,
+                    color = if (isShiftWarningActive) AccentCrimson else TextSecondary,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = pidLabel,
+                    text = if (isShiftWarningActive) "SHIFT" else pidLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
+                    fontWeight = if (isShiftWarningActive) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isShiftWarningActive) AccentCrimson else TextMuted
                 )
             }
 
@@ -162,10 +178,10 @@ fun ArcGaugeCard(
 
                     // Active value arc
                     if (animatedFraction > 0.002f) {
-                        val activeColor = if (warningFraction != null && animatedFraction >= warningFraction) {
-                            warningColor
-                        } else {
-                            accentColor
+                        val activeColor = when {
+                            isShiftWarningActive -> AccentCrimson
+                            warningFraction != null && animatedFraction >= warningFraction -> warningColor
+                            else -> accentColor
                         }
                         drawArc(
                             color = activeColor,
@@ -201,6 +217,22 @@ fun ArcGaugeCard(
                             cap = StrokeCap.Round
                         )
                     }
+
+                    // High-contrast session Peak-Hold tick marker across the gauge track
+                    if (peakFraction != null && peakFraction > 0.01f) {
+                        val peakAngleRad = Math.toRadians((startAngle + totalSweep * peakFraction).toDouble())
+                        val cosP = cos(peakAngleRad).toFloat()
+                        val sinP = sin(peakAngleRad).toFloat()
+                        val peakInner = radius - strokePx * 0.65f
+                        val peakOuter = radius + strokePx * 0.65f + 2.dp.toPx()
+                        drawLine(
+                            color = AccentAmber,
+                            start = Offset(center.x + peakInner * cosP, center.y + peakInner * sinP),
+                            end = Offset(center.x + peakOuter * cosP, center.y + peakOuter * sinP),
+                            strokeWidth = 3.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
 
                 Column(
@@ -211,7 +243,11 @@ fun ArcGaugeCard(
                         text = valueText,
                         fontSize = valueFontSize,
                         fontWeight = FontWeight.Bold,
-                        color = if (value != null) TextPrimary else TextMuted,
+                        color = when {
+                            isShiftWarningActive -> AccentCrimson
+                            value != null -> TextPrimary
+                            else -> TextMuted
+                        },
                         style = MaterialTheme.typography.displaySmall
                     )
                     Text(

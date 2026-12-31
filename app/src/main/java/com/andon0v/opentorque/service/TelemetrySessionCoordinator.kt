@@ -17,6 +17,7 @@ import com.andon0v.opentorque.obd.ElmLogBuffer
 import com.andon0v.opentorque.obd.ElmLogDirection
 import com.andon0v.opentorque.obd.ElmProtocol
 import com.andon0v.opentorque.obd.O2NarrowbandReading
+import com.andon0v.opentorque.obd.PerformanceTimerEngine
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.PollingMode
 import com.andon0v.opentorque.obd.PollingScheduler
@@ -39,6 +40,10 @@ import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.MockEcuTransport
 import com.andon0v.opentorque.transport.ObdTransport
 import com.andon0v.opentorque.transport.PairedDevicesResult
+import com.andon0v.opentorque.transport.UsbBaudRateOption
+import com.andon0v.opentorque.transport.UsbSerialDeviceInfo
+import com.andon0v.opentorque.transport.UsbSerialTransport
+import com.andon0v.opentorque.transport.WifiTcpTransport
 import com.andon0v.opentorque.ui.AdapterTarget
 import com.andon0v.opentorque.ui.AppPreferences
 import com.andon0v.opentorque.ui.BluetoothListState
@@ -79,15 +84,23 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 class TelemetrySessionCoordinator(
     private val mockTransport: MockEcuTransport = MockEcuTransport(),
-    private val transportFactory: (AdapterTarget, (ElmLogDirection, String) -> Unit) -> ObdTransport =
-        { target, _ ->
+    private val transportFactory: (AdapterTarget, UsbBaudRateOption, () -> Unit, (ElmLogDirection, String) -> Unit) -> ObdTransport =
+        { target, _, _, onLog ->
             when (target) {
                 AdapterTarget.MockEcu -> mockTransport
+                is AdapterTarget.WifiTcp -> WifiTcpTransport(
+                    host = target.host,
+                    port = target.port,
+                    onLog = onLog
+                )
                 is AdapterTarget.BluetoothDevice -> throw IllegalStateException(
                     "Bluetooth Classic transport factory not configured for ${target.info.name}."
                 )
                 is AdapterTarget.BleDevice -> throw IllegalStateException(
                     "BLE transport factory not configured for ${target.info.name}."
+                )
+                is AdapterTarget.UsbSerial -> throw IllegalStateException(
+                    "USB Serial transport factory not configured for ${target.info.displayName}."
                 )
             }
         },
@@ -96,8 +109,8 @@ class TelemetrySessionCoordinator(
     private val sessionBundleExporter: SessionBundleExporter? = null,
     private val backoff: ReconnectBackoff = ReconnectBackoff(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val appVersionName: String = "0.8.0",
-    private val onStartForegroundService: (() -> Unit)? = null,
+    private val appVersionName: String = "0.9.0",
+    private val onStartForegroundService: ((requiresBluetoothPermission: Boolean) -> Unit)? = null,
     private val onStopForegroundService: (() -> Unit)? = null
 ) {
 
@@ -122,6 +135,10 @@ class TelemetrySessionCoordinator(
         appPreferences?.vehicleProfile ?: VehicleProfile.DEFAULT
     )
 
+    private val performanceTimerEngine = PerformanceTimerEngine(
+        initialSpeedUnit = appPreferences?.displayUnits?.speed ?: SpeedUnit.KMH
+    )
+
     private val rpmBuffer = TelemetryRingBuffer()
     private val boostBuffer = TelemetryRingBuffer()
     private val afrBuffer = TelemetryRingBuffer()
@@ -144,7 +161,9 @@ class TelemetrySessionCoordinator(
     private val _uiState: MutableStateFlow<ScannerUiState>
 
     init {
-        val restoredTarget = restoreTargetFromPrefs(appPreferences?.savedAdapter)
+        val initialWifiHost = appPreferences?.wifiHost ?: WifiTcpTransport.DEFAULT_HOST
+        val initialWifiPort = appPreferences?.wifiPort ?: WifiTcpTransport.DEFAULT_PORT
+        val restoredTarget = restoreTargetFromPrefs(appPreferences?.savedAdapter, initialWifiHost, initialWifiPort)
         val initialCustomPids = appPreferences?.customPidsJson
             ?.let { CustomPidJsonCodec.import(it).getOrNull() }
             .orEmpty()
@@ -164,7 +183,10 @@ class TelemetrySessionCoordinator(
                 keepConnectedInBackground = appPreferences?.keepConnectedInBackground ?: true,
                 reconnectMaxAttempts = backoff.maxRetries,
                 vehicleProfile = initialProfile,
+                performanceTimers = performanceTimerEngine.snapshot(),
                 thresholds = appPreferences?.thresholds ?: TelemetryThresholds(),
+                shiftLightEnabled = appPreferences?.shiftLightEnabled ?: false,
+                shiftRpmThreshold = appPreferences?.shiftRpmThreshold ?: AppPreferences.DEFAULT_SHIFT_RPM_THRESHOLD,
                 hapticAlertsEnabled = appPreferences?.hapticAlertsEnabled ?: true,
                 activePreset = initialPreset,
                 hiddenGauges = appPreferences?.hiddenGauges ?: initialPreset.hiddenGauges,
@@ -172,6 +194,9 @@ class TelemetrySessionCoordinator(
                 hideUnsupportedSensors = appPreferences?.hideUnsupportedSensors ?: true,
                 customPids = initialCustomPids,
                 favoriteDeviceAddresses = appPreferences?.favoriteDeviceAddresses ?: emptySet(),
+                wifiHost = initialWifiHost,
+                wifiPort = initialWifiPort,
+                usbBaudRateOption = appPreferences?.usbBaudRateOption ?: UsbBaudRateOption.AUTO,
                 mockHasFaults = mockTransport.hasStoredFaults,
                 hasAcceptedDisclaimer = appPreferences?.hasAcceptedDisclaimer ?: true,
                 keepScreenAwake = appPreferences?.keepScreenAwake ?: true,
@@ -184,7 +209,11 @@ class TelemetrySessionCoordinator(
 
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
 
-    private fun restoreTargetFromPrefs(saved: SavedAdapterConfig?): AdapterTarget {
+    private fun restoreTargetFromPrefs(
+        saved: SavedAdapterConfig?,
+        fallbackWifiHost: String,
+        fallbackWifiPort: Int
+    ): AdapterTarget {
         if (saved == null) return AdapterTarget.MockEcu
         return when (saved.type) {
             "SPP" -> saved.address?.let {
@@ -194,6 +223,13 @@ class TelemetrySessionCoordinator(
             "BLE" -> saved.address?.let {
                 AdapterTarget.BleDevice(BleDeviceInfo(name = saved.name, address = it, rssi = 0))
             } ?: AdapterTarget.MockEcu
+
+            "WIFI_TCP" -> {
+                val parts = saved.address?.split(":")
+                val host = parts?.firstOrNull()?.takeIf { it.isNotBlank() } ?: fallbackWifiHost
+                val port = parts?.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 65535) ?: fallbackWifiPort
+                AdapterTarget.WifiTcp(host = host, port = port)
+            }
 
             else -> AdapterTarget.MockEcu
         }
@@ -213,6 +249,18 @@ class TelemetrySessionCoordinator(
                 name = target.info.name,
                 address = target.info.address,
                 profileHint = adapterBanner
+            )
+            is AdapterTarget.WifiTcp -> SavedAdapterConfig(
+                type = "WIFI_TCP",
+                name = "Wi-Fi ${target.host}:${target.port}",
+                address = "${target.host}:${target.port}",
+                profileHint = "WIFI_TCP"
+            )
+            is AdapterTarget.UsbSerial -> SavedAdapterConfig(
+                type = "USB_SERIAL",
+                name = target.info.displayName,
+                address = target.info.stableId,
+                profileHint = target.info.driverName
             )
         }
         appPreferences?.savedAdapter = saved
@@ -235,8 +283,19 @@ class TelemetrySessionCoordinator(
 
         val savedAddress = state.savedAdapter?.address
         if (savedAddress.isNullOrBlank()) return
-        if (state.selectedTarget is AdapterTarget.MockEcu) return
-        if (!hasConnectPermission || !isBluetoothEnabled) return
+        when (state.selectedTarget) {
+            AdapterTarget.MockEcu -> return
+            is AdapterTarget.WifiTcp -> {
+                // Wi-Fi TCP does not require Bluetooth permission or radio.
+            }
+            is AdapterTarget.UsbSerial -> {
+                // USB OTG requires physical attachment + explicit USB permission.
+                if (!state.selectedTarget.info.hasPermission) return
+            }
+            is AdapterTarget.BluetoothDevice, is AdapterTarget.BleDevice -> {
+                if (!hasConnectPermission || !isBluetoothEnabled) return
+            }
+        }
 
         appendLog(ElmLogDirection.INFO, "Startup auto-connect triggered for ${state.activeTargetName} ($savedAddress)")
         connect(isReconnectAttempt = false)
@@ -269,7 +328,7 @@ class TelemetrySessionCoordinator(
         appPreferences?.keepConnectedInBackground = enabled
         _uiState.update { it.copy(keepConnectedInBackground = enabled) }
         if (enabled && _uiState.value.isConnected) {
-            onStartForegroundService?.invoke()
+            onStartForegroundService?.invoke(_uiState.value.requiresBluetoothPermission)
         } else if (!enabled) {
             onStopForegroundService?.invoke()
         }
@@ -297,6 +356,88 @@ class TelemetrySessionCoordinator(
         _uiState.update { it.copy(hapticAlertsEnabled = enabled) }
     }
 
+    fun setShiftLightEnabled(enabled: Boolean) {
+        appPreferences?.shiftLightEnabled = enabled
+        _uiState.update { it.copy(shiftLightEnabled = enabled) }
+    }
+
+    fun setShiftRpmThreshold(rpm: Int) {
+        val clamped = rpm.coerceIn(
+            AppPreferences.MIN_SHIFT_RPM_THRESHOLD,
+            AppPreferences.MAX_SHIFT_RPM_THRESHOLD
+        )
+        appPreferences?.shiftRpmThreshold = clamped
+        _uiState.update { it.copy(shiftRpmThreshold = clamped) }
+    }
+
+    fun resetPeaks() {
+        _uiState.update { it.copy(peaks = TelemetryPeaks()) }
+    }
+
+    fun resetPerformanceTimers() {
+        val snapshot = performanceTimerEngine.reset()
+        _uiState.update { it.copy(performanceTimers = snapshot) }
+    }
+
+    fun updateWifiEndpoint(host: String, port: Int, selectImmediately: Boolean = false) {
+        val cleanHost = host.trim().ifEmpty { WifiTcpTransport.DEFAULT_HOST }
+        val cleanPort = port.coerceIn(1, 65535)
+        appPreferences?.wifiHost = cleanHost
+        appPreferences?.wifiPort = cleanPort
+        _uiState.update { state ->
+            val updatedTarget = if (selectImmediately || state.selectedTarget is AdapterTarget.WifiTcp) {
+                AdapterTarget.WifiTcp(cleanHost, cleanPort)
+            } else {
+                state.selectedTarget
+            }
+            state.copy(
+                wifiHost = cleanHost,
+                wifiPort = cleanPort,
+                selectedTarget = updatedTarget,
+                statusMessage = if (updatedTarget is AdapterTarget.WifiTcp && !state.isConnected) {
+                    "Wi-Fi $cleanHost:$cleanPort selected"
+                } else {
+                    state.statusMessage
+                }
+            )
+        }
+    }
+
+    fun setUsbBaudRateOption(option: UsbBaudRateOption) {
+        appPreferences?.usbBaudRateOption = option
+        _uiState.update { it.copy(usbBaudRateOption = option) }
+    }
+
+    fun updateUsbDevices(devices: List<UsbSerialDeviceInfo>, isSupported: Boolean = true) {
+        _uiState.update { state ->
+            val currentTarget = state.selectedTarget
+            val updatedTarget = if (currentTarget is AdapterTarget.UsbSerial) {
+                val refreshed = devices.firstOrNull { it.deviceId == currentTarget.info.deviceId }
+                    ?: devices.firstOrNull {
+                        it.vendorId == currentTarget.info.vendorId &&
+                            it.productId == currentTarget.info.productId
+                    }
+                if (refreshed != null) AdapterTarget.UsbSerial(refreshed) else currentTarget
+            } else {
+                currentTarget
+            }
+            state.copy(
+                usbDevices = devices,
+                isUsbHostSupported = isSupported,
+                selectedTarget = updatedTarget
+            )
+        }
+    }
+
+    fun onUsbPermissionDenied(deviceName: String) {
+        appendLog(ElmLogDirection.ERROR, "USB permission denied for $deviceName")
+        _uiState.update {
+            it.copy(
+                connectionError = "USB OTG permission was denied for $deviceName."
+            )
+        }
+    }
+
     fun toggleFavoriteDevice(address: String) {
         val normalized = address.trim()
         if (normalized.isEmpty()) return
@@ -320,6 +461,7 @@ class TelemetrySessionCoordinator(
 
     fun updateDisplayUnits(units: DisplayUnits) {
         appPreferences?.displayUnits = units
+        val nextTimers = performanceTimerEngine.setSpeedUnit(units.speed)
         val legacySystem = if (units.speed == SpeedUnit.MPH && units.temp == TempUnit.FAHRENHEIT) {
             UnitSystem.IMPERIAL
         } else {
@@ -328,7 +470,8 @@ class TelemetrySessionCoordinator(
         _uiState.update {
             it.copy(
                 displayUnits = units,
-                unitSystem = legacySystem
+                unitSystem = legacySystem,
+                performanceTimers = nextTimers
             )
         }
     }
@@ -340,10 +483,12 @@ class TelemetrySessionCoordinator(
         )
         appPreferences?.unitSystem = unitSystem
         appPreferences?.displayUnits = updatedUnits
+        val nextTimers = performanceTimerEngine.setSpeedUnit(updatedUnits.speed)
         _uiState.update {
             it.copy(
                 unitSystem = unitSystem,
-                displayUnits = updatedUnits
+                displayUnits = updatedUnits,
+                performanceTimers = nextTimers
             )
         }
     }
@@ -623,10 +768,13 @@ class TelemetrySessionCoordinator(
             AdapterTarget.MockEcu -> "Mock ECU"
             is AdapterTarget.BluetoothDevice -> "SPP: ${target.info.name} (${target.info.address})"
             is AdapterTarget.BleDevice -> "BLE: ${target.info.name} (${target.info.address})"
+            is AdapterTarget.WifiTcp -> "Wi-Fi TCP: ${target.host}:${target.port}"
+            is AdapterTarget.UsbSerial -> "USB OTG: ${target.info.displayName} (${target.info.vidPidHex})"
         }
         appendLog(ElmLogDirection.INFO, "Selected target: $label")
         derivedCalculator.reset()
         pollingScheduler.reset()
+        val resetTimers = performanceTimerEngine.reset()
 
         _uiState.update {
             clearTelemetryFields(it).copy(
@@ -637,6 +785,7 @@ class TelemetrySessionCoordinator(
                 supportedPids = emptySet(),
                 vehicleEcuInfo = VehicleEcuInfo(),
                 peaks = TelemetryPeaks(),
+                performanceTimers = resetTimers,
                 chartHistory = clearChartBuffers(),
                 dtcs = emptyList(),
                 hasScannedDtcs = false,
@@ -649,6 +798,8 @@ class TelemetrySessionCoordinator(
                     AdapterTarget.MockEcu -> "Mock ECU ready"
                     is AdapterTarget.BluetoothDevice -> "${target.info.name} selected"
                     is AdapterTarget.BleDevice -> "${target.info.name} (BLE) selected"
+                    is AdapterTarget.WifiTcp -> "Wi-Fi ${target.host}:${target.port} selected"
+                    is AdapterTarget.UsbSerial -> "${target.info.displayName} (USB) selected"
                 },
                 mockHasFaults = mockTransport.hasStoredFaults
             )
@@ -749,6 +900,7 @@ class TelemetrySessionCoordinator(
                 val target = _uiState.value.selectedTarget
                 if (!isReconnectAttempt) {
                     derivedCalculator.reset()
+                    performanceTimerEngine.reset()
                 }
                 pollingScheduler.reset()
                 pollingScheduler.mode = _uiState.value.pollingMode
@@ -760,6 +912,7 @@ class TelemetrySessionCoordinator(
                         connectionError = if (isReconnectAttempt) it.connectionError else null,
                         dtcFeedbackMessage = if (isReconnectAttempt) it.dtcFeedbackMessage else null,
                         peaks = if (isReconnectAttempt) it.peaks else TelemetryPeaks(),
+                        performanceTimers = if (isReconnectAttempt) it.performanceTimers else performanceTimerEngine.snapshot(),
                         chartHistory = if (isReconnectAttempt) it.chartHistory else clearChartBuffers(),
                         derived = if (isReconnectAttempt) it.derived else DerivedTelemetrySnapshot(),
                         vehicleEcuInfo = if (isReconnectAttempt) it.vehicleEcuInfo else VehicleEcuInfo(),
@@ -769,7 +922,12 @@ class TelemetrySessionCoordinator(
                 appendLog(ElmLogDirection.INFO, "Connecting to ${_uiState.value.activeTargetName}…")
 
                 val transport = try {
-                    transportFactory(target, logCallback)
+                    transportFactory(
+                        target,
+                        _uiState.value.usbBaudRateOption,
+                        { disconnect() },
+                        logCallback
+                    )
                 } catch (e: Exception) {
                     val message = e.message ?: "Unable to initialize transport."
                     appendLog(ElmLogDirection.ERROR, message)
@@ -835,7 +993,7 @@ class TelemetrySessionCoordinator(
                     }
 
                     if (_uiState.value.keepConnectedInBackground) {
-                        onStartForegroundService?.invoke()
+                        onStartForegroundService?.invoke(_uiState.value.requiresBluetoothPermission)
                     }
 
                     val logger = tripCsvLogger
@@ -909,7 +1067,7 @@ class TelemetrySessionCoordinator(
         if (userInitiatedDisconnect) return false
         if (!state.autoReconnectEnabled) return false
         if (error is SecurityException) return false
-        if (state.selectedTarget !is AdapterTarget.MockEcu) {
+        if (state.requiresBluetoothPermission) {
             if (state.bluetoothState == BluetoothListState.BLUETOOTH_DISABLED ||
                 state.bluetoothState == BluetoothListState.PERMISSION_DENIED ||
                 state.bluetoothState == BluetoothListState.BLUETOOTH_UNAVAILABLE
@@ -1307,6 +1465,13 @@ class TelemetrySessionCoordinator(
                             )
                         )
 
+                        val nextTimers = performanceTimerEngine.update(
+                            elapsedMs = System.nanoTime() / 1_000_000L,
+                            speedKmh = nextSpeed?.toDouble(),
+                            rpm = nextRpm,
+                            boostBar = nextDerived.boostBar
+                        )
+
                         val cAlert = ThresholdEvaluator.evaluateCoolant(nextCoolant, state.thresholds)
                         val vAlert = ThresholdEvaluator.evaluateVoltage(nextVoltage, state.thresholds)
                         val lAlert = ThresholdEvaluator.evaluateEngineLoad(nextLoad, state.thresholds)
@@ -1362,6 +1527,7 @@ class TelemetrySessionCoordinator(
                             widebandVoltageV = nextWidebandV,
                             refreshRateHz = refreshHz,
                             derived = nextDerived,
+                            performanceTimers = nextTimers,
                             alertPulseToken = if (escalated && state.hapticAlertsEnabled) {
                                 state.alertPulseToken + 1L
                             } else {
@@ -1501,11 +1667,11 @@ class TelemetrySessionCoordinator(
             val mockTransport = MockEcuTransport()
             val version = runCatching {
                 appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-            }.getOrNull() ?: "0.8.0"
+            }.getOrNull() ?: "0.9.0"
 
             return TelemetrySessionCoordinator(
                 mockTransport = mockTransport,
-                transportFactory = { target, onLog ->
+                transportFactory = { target, usbBaudRate, onUsbDetached, onLog ->
                     when (target) {
                         AdapterTarget.MockEcu -> mockTransport
                         is AdapterTarget.BluetoothDevice -> BluetoothClassicTransport(
@@ -1518,13 +1684,27 @@ class TelemetrySessionCoordinator(
                             deviceAddress = target.info.address,
                             onLog = onLog
                         )
+                        is AdapterTarget.WifiTcp -> WifiTcpTransport(
+                            host = target.host,
+                            port = target.port,
+                            onLog = onLog
+                        )
+                        is AdapterTarget.UsbSerial -> UsbSerialTransport(
+                            context = appContext,
+                            deviceInfo = target.info,
+                            baudRateOption = usbBaudRate,
+                            onDeviceDetached = onUsbDetached,
+                            onLog = onLog
+                        )
                     }
                 },
                 appPreferences = prefs,
                 tripCsvLogger = tripLogger,
                 sessionBundleExporter = bundleExporter,
                 appVersionName = version,
-                onStartForegroundService = { TelemetryForegroundService.startIfAllowed(appContext) },
+                onStartForegroundService = { requiresBt ->
+                    TelemetryForegroundService.startIfAllowed(appContext, requiresBt)
+                },
                 onStopForegroundService = { TelemetryForegroundService.stop(appContext) }
             )
         }

@@ -120,6 +120,7 @@ class TelemetryForegroundService : Service() {
 
     private fun startForegroundSafely(state: ScannerUiState): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            state.requiresBluetoothPermission &&
             !BluetoothPermissions.hasConnectPermission(this)
         ) {
             return false
@@ -292,12 +293,17 @@ class TelemetryForegroundService : Service() {
 
         /**
          * Starts [TelemetryForegroundService] safely when background keep-alive is enabled.
-         * Guards Android 14+ `connectedDevice` runtime permissions and catches
-         * [ForegroundServiceStartNotAllowedException] without crashing.
+         * Checks `BLUETOOTH_CONNECT` on Android 14+ only when [requiresBluetoothPermission] is true
+         * (SPP/BLE), allowing Wi-Fi TCP, USB Serial, and Mock sessions to start cleanly, and catches
+         * [SecurityException] / [ForegroundServiceStartNotAllowedException] without crashing.
          */
-        fun startIfAllowed(context: Context) {
+        fun startIfAllowed(
+            context: Context,
+            requiresBluetoothPermission: Boolean = false
+        ) {
             val appCtx = context.applicationContext
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                requiresBluetoothPermission &&
                 !BluetoothPermissions.hasConnectPermission(appCtx)
             ) {
                 return
@@ -310,7 +316,7 @@ class TelemetryForegroundService : Service() {
             try {
                 ContextCompat.startForegroundService(appCtx, intent)
             } catch (_: SecurityException) {
-                // Missing connectedDevice permission; session continues in-process.
+                // Missing connectedDevice runtime grant; session continues in-process.
             } catch (_: IllegalStateException) {
                 // Handles ForegroundServiceStartNotAllowedException on API 31+ gracefully.
             }

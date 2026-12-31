@@ -11,6 +11,8 @@ import com.andon0v.opentorque.obd.TelemetryThresholds
 import com.andon0v.opentorque.obd.TempUnit
 import com.andon0v.opentorque.obd.VehicleProfile
 import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
+import com.andon0v.opentorque.transport.UsbBaudRateOption
+import com.andon0v.opentorque.transport.WifiTcpTransport
 
 enum class UnitSystem(
     val label: String,
@@ -56,6 +58,7 @@ enum class GaugeId(val label: String) {
     VE_PCT("Volumetric Eff."),
     WHEEL_POWER("Power & Torque"),
     TRIP_TIMERS("Trip Timers"),
+    PERFORMANCE_TIMERS("Performance Timers"),
     CHART("Scrolling Chart")
 }
 
@@ -90,6 +93,7 @@ enum class CockpitPreset(val label: String, val visibleGauges: Set<GaugeId>) {
             GaugeId.STFT,
             GaugeId.LTFT,
             GaugeId.WHEEL_POWER,
+            GaugeId.PERFORMANCE_TIMERS,
             GaugeId.CHART
         )
     ),
@@ -113,7 +117,7 @@ enum class CockpitPreset(val label: String, val visibleGauges: Set<GaugeId>) {
 }
 
 data class SavedAdapterConfig(
-    val type: String, // "MOCK", "SPP", "BLE"
+    val type: String, // "MOCK", "SPP", "BLE", "WIFI_TCP", "USB_SERIAL"
     val name: String,
     val address: String?,
     val profileHint: String? = null
@@ -170,6 +174,34 @@ class AppPreferences(context: Context) {
     var hapticAlertsEnabled: Boolean
         get() = prefs.getBoolean(KEY_HAPTIC_ALERTS, true)
         set(value) = prefs.edit { putBoolean(KEY_HAPTIC_ALERTS, value) }
+
+    var shiftLightEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SHIFT_LIGHT_ENABLED, false)
+        set(value) = prefs.edit { putBoolean(KEY_SHIFT_LIGHT_ENABLED, value) }
+
+    var shiftRpmThreshold: Int
+        get() = prefs.getInt(KEY_SHIFT_RPM_THRESHOLD, DEFAULT_SHIFT_RPM_THRESHOLD)
+            .coerceIn(MIN_SHIFT_RPM_THRESHOLD, MAX_SHIFT_RPM_THRESHOLD)
+        set(value) = prefs.edit {
+            putInt(KEY_SHIFT_RPM_THRESHOLD, value.coerceIn(MIN_SHIFT_RPM_THRESHOLD, MAX_SHIFT_RPM_THRESHOLD))
+        }
+
+    var wifiHost: String
+        get() = prefs.getString(KEY_WIFI_HOST, WifiTcpTransport.DEFAULT_HOST)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: WifiTcpTransport.DEFAULT_HOST
+        set(value) = prefs.edit {
+            putString(KEY_WIFI_HOST, value.trim().ifEmpty { WifiTcpTransport.DEFAULT_HOST })
+        }
+
+    var wifiPort: Int
+        get() = prefs.getInt(KEY_WIFI_PORT, WifiTcpTransport.DEFAULT_PORT).coerceIn(1, 65535)
+        set(value) = prefs.edit { putInt(KEY_WIFI_PORT, value.coerceIn(1, 65535)) }
+
+    var usbBaudRateOption: UsbBaudRateOption
+        get() = UsbBaudRateOption.fromName(prefs.getString(KEY_USB_BAUD_RATE, UsbBaudRateOption.AUTO.name))
+        set(value) = prefs.edit { putString(KEY_USB_BAUD_RATE, value.name) }
 
     var hideUnsupportedSensors: Boolean
         get() = prefs.getBoolean(KEY_HIDE_UNSUPPORTED_SENSORS, true)
@@ -390,5 +422,14 @@ class AppPreferences(context: Context) {
         private const val KEY_LOAD_CRIT = "thresh_load_crit"
         private const val KEY_TRIM_WARN = "thresh_trim_warn"
         private const val KEY_TRIM_CRIT = "thresh_trim_crit"
+        private const val KEY_SHIFT_LIGHT_ENABLED = "shift_light_enabled"
+        private const val KEY_SHIFT_RPM_THRESHOLD = "shift_rpm_threshold"
+        private const val KEY_WIFI_HOST = "wifi_tcp_host"
+        private const val KEY_WIFI_PORT = "wifi_tcp_port"
+        private const val KEY_USB_BAUD_RATE = "usb_baud_rate_option"
+
+        const val DEFAULT_SHIFT_RPM_THRESHOLD = 5800
+        const val MIN_SHIFT_RPM_THRESHOLD = 2500
+        const val MAX_SHIFT_RPM_THRESHOLD = 8500
     }
 }

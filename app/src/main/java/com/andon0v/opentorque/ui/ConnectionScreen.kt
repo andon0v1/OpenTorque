@@ -54,10 +54,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andon0v.opentorque.transport.BleDeviceInfo
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
+import com.andon0v.opentorque.transport.UsbBaudRateOption
+import com.andon0v.opentorque.transport.UsbSerialDeviceInfo
+import com.andon0v.opentorque.transport.WifiTcpTransport
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentAmberDim
@@ -93,6 +98,11 @@ private data class FavoriteAdapterEntry(
 fun ConnectionScreen(
     uiState: ScannerUiState,
     onSelectTarget: (AdapterTarget) -> Unit,
+    onUpdateWifiEndpoint: (host: String, port: Int, selectNow: Boolean) -> Unit,
+    onConnectWifi: (host: String, port: Int) -> Unit,
+    onRefreshUsbDevices: () -> Unit,
+    onSelectUsbBaudRate: (UsbBaudRateOption) -> Unit,
+    onConnectUsbDevice: (UsbSerialDeviceInfo) -> Unit,
     onToggleConnection: () -> Unit,
     onCancelReconnect: () -> Unit,
     onAutoConnectOnLaunchChange: (Boolean) -> Unit,
@@ -400,10 +410,9 @@ fun ConnectionScreen(
         }
 
         item {
-            Text(
-                text = "SIMULATOR",
-                style = MaterialTheme.typography.labelMedium,
-                color = TextMuted,
+            TransportSectionHeader(
+                title = "SIMULATOR",
+                icon = AutomotiveIcons.Simulator,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
         }
@@ -419,6 +428,42 @@ fun ConnectionScreen(
             )
         }
 
+        // Wi-Fi / TCP ELM327 Adapter Section
+        item {
+            TransportSectionHeader(
+                title = "WI-FI / TCP ADAPTER",
+                icon = AutomotiveIcons.Wifi,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+            )
+        }
+
+        item {
+            WifiTcpAdapterCard(
+                uiState = uiState,
+                onUpdateEndpoint = onUpdateWifiEndpoint,
+                onConnectWifi = onConnectWifi
+            )
+        }
+
+        // USB Serial (OTG) Adapter Section
+        item {
+            TransportSectionHeader(
+                title = "USB SERIAL (OTG)",
+                icon = AutomotiveIcons.Usb,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+            )
+        }
+
+        item {
+            UsbSerialAdapterCard(
+                uiState = uiState,
+                onRefreshUsbDevices = onRefreshUsbDevices,
+                onSelectBaudRate = onSelectUsbBaudRate,
+                onSelectUsbDevice = { onSelectTarget(AdapterTarget.UsbSerial(it)) },
+                onConnectUsbDevice = onConnectUsbDevice
+            )
+        }
+
         // BLE 4.0 Scanned Adapters Section
         item {
             Row(
@@ -428,10 +473,9 @@ fun ConnectionScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "BLE 4.0 ADAPTERS",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted,
+                TransportSectionHeader(
+                    title = "BLE 4.0 ADAPTERS",
+                    icon = AutomotiveIcons.Bluetooth,
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 8.dp)
@@ -529,10 +573,9 @@ fun ConnectionScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "PAIRED BLUETOOTH CLASSIC (SPP)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted,
+                TransportSectionHeader(
+                    title = "PAIRED BLUETOOTH CLASSIC (SPP)",
+                    icon = AutomotiveIcons.Bluetooth,
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 8.dp)
@@ -1089,3 +1132,486 @@ private fun looksLikeObdName(name: String): Boolean {
     return listOf("OBD", "ELM", "VGATE", "VLINKER", "CARISTA", "VEEPEAK", "BAFX", "SCAN", "V-LINK")
         .any { upper.contains(it) }
 }
+
+@Composable
+private fun TransportSectionHeader(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = TextMuted
+        )
+    }
+}
+
+@Composable
+private fun WifiTcpAdapterCard(
+    uiState: ScannerUiState,
+    onUpdateEndpoint: (host: String, port: Int, selectNow: Boolean) -> Unit,
+    onConnectWifi: (host: String, port: Int) -> Unit
+) {
+    var hostInput by remember(uiState.wifiHost) { mutableStateOf(uiState.wifiHost) }
+    var portInput by remember(uiState.wifiPort) { mutableStateOf(uiState.wifiPort.toString()) }
+
+    val parsedPort = portInput.toIntOrNull()?.takeIf { it in 1..65535 }
+    val isValid = hostInput.trim().isNotEmpty() && parsedPort != null
+    val isSelected = uiState.selectedTarget is AdapterTarget.WifiTcp
+    val isConnected = uiState.isConnected && isSelected
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CockpitSurface),
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = when {
+                isConnected -> AccentEmerald
+                isSelected -> AccentCyan
+                else -> CockpitOutline
+            }
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) AccentCyanDim else CockpitSurfaceHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AutomotiveIcons.Wifi,
+                            contentDescription = null,
+                            tint = if (isSelected) AccentCyan else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Wi-Fi / TCP ELM327",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Direct TCP socket • No Bluetooth required",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                if (isConnected || isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isConnected) AccentEmeraldDim else AccentCyanDim)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (isConnected) "CONNECTED" else "SELECTED",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isConnected) AccentEmerald else AccentCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // Quick endpoint preset chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WifiTcpTransport.PRESETS.forEach { preset ->
+                    val matches = hostInput.trim() == preset.host && portInput.trim() == preset.port.toString()
+                    FilterChip(
+                        selected = matches,
+                        onClick = {
+                            hostInput = preset.host
+                            portInput = preset.port.toString()
+                            onUpdateEndpoint(preset.host, preset.port, true)
+                        },
+                        label = {
+                            Text(
+                                text = preset.label,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentCyanDim,
+                            selectedLabelColor = AccentCyan,
+                            containerColor = CockpitBackground,
+                            labelColor = TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = matches,
+                            borderColor = CockpitOutline,
+                            selectedBorderColor = AccentCyan.copy(alpha = 0.7f)
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = hostInput,
+                    onValueChange = { hostInput = it },
+                    label = { Text("Host / IP", style = MaterialTheme.typography.labelMedium) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AccentCyan,
+                        unfocusedBorderColor = CockpitOutline,
+                        focusedContainerColor = CockpitBackground,
+                        unfocusedContainerColor = CockpitBackground,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedLabelColor = AccentCyan,
+                        unfocusedLabelColor = TextMuted,
+                        cursorColor = AccentCyan
+                    ),
+                    modifier = Modifier.weight(1.6f)
+                )
+
+                OutlinedTextField(
+                    value = portInput,
+                    onValueChange = { next ->
+                        portInput = next.filter { it.isDigit() }.take(5)
+                    },
+                    label = { Text("Port", style = MaterialTheme.typography.labelMedium) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AccentCyan,
+                        unfocusedBorderColor = CockpitOutline,
+                        focusedContainerColor = CockpitBackground,
+                        unfocusedContainerColor = CockpitBackground,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedLabelColor = AccentCyan,
+                        unfocusedLabelColor = TextMuted,
+                        cursorColor = AccentCyan
+                    ),
+                    modifier = Modifier.weight(0.9f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val port = parsedPort ?: WifiTcpTransport.DEFAULT_PORT
+                        onUpdateEndpoint(hostInput.trim(), port, true)
+                    },
+                    enabled = isValid,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CockpitOutline),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Select",
+                        color = if (isValid) AccentCyan else TextMuted,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        val port = parsedPort ?: WifiTcpTransport.DEFAULT_PORT
+                        onConnectWifi(hostInput.trim(), port)
+                    },
+                    enabled = isValid && !uiState.isBusyConnecting,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentCyan,
+                        contentColor = CockpitBackground,
+                        disabledContainerColor = CockpitSurfaceHigh,
+                        disabledContentColor = TextMuted
+                    ),
+                    modifier = Modifier.weight(1.4f)
+                ) {
+                    Text(
+                        text = if (isConnected) "Connected" else "Connect Wi-Fi",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsbSerialAdapterCard(
+    uiState: ScannerUiState,
+    onRefreshUsbDevices: () -> Unit,
+    onSelectBaudRate: (UsbBaudRateOption) -> Unit,
+    onSelectUsbDevice: (UsbSerialDeviceInfo) -> Unit,
+    onConnectUsbDevice: (UsbSerialDeviceInfo) -> Unit
+) {
+    val selectedUsb = (uiState.selectedTarget as? AdapterTarget.UsbSerial)?.info
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CockpitSurface),
+        border = BorderStroke(
+            width = if (selectedUsb != null) 1.5.dp else 1.dp,
+            color = when {
+                uiState.isConnected && selectedUsb != null -> AccentEmerald
+                selectedUsb != null -> AccentCyan
+                else -> CockpitOutline
+            }
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selectedUsb != null) AccentCyanDim else CockpitSurfaceHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AutomotiveIcons.Usb,
+                            contentDescription = null,
+                            tint = if (selectedUsb != null) AccentCyan else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "USB Serial (OTG)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "FTDI, CP210x, CH340, PL2303 & CDC/ACM",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                TextButton(
+                    onClick = onRefreshUsbDevices,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = AutomotiveIcons.Refresh,
+                        contentDescription = null,
+                        tint = AccentCyan,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Refresh USB",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AccentCyan,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            // Selectable baud rate chips
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "BAUD RATE (8N1 • DTR/RTS)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextMuted
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UsbBaudRateOption.entries.forEach { option ->
+                        val selected = uiState.usbBaudRateOption == option
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectBaudRate(option) },
+                            label = {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AccentCyanDim,
+                                selectedLabelColor = AccentCyan,
+                                containerColor = CockpitBackground,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = CockpitOutline,
+                                selectedBorderColor = AccentCyan.copy(alpha = 0.7f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = CockpitOutline)
+
+            if (!uiState.isUsbHostSupported) {
+                Text(
+                    text = "USB Host (OTG) is not supported on this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted
+                )
+            } else if (uiState.usbDevices.isEmpty()) {
+                Text(
+                    text = "No USB OTG serial cables detected. Connect an ELM327 USB cable via OTG adapter and tap Refresh USB.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    uiState.usbDevices.forEach { dev ->
+                        val isRowSelected = selectedUsb?.deviceId == dev.deviceId
+                        val isRowConnected = uiState.isConnected && isRowSelected
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectUsbDevice(dev) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = CockpitSurfaceHigh),
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    isRowConnected -> AccentEmerald
+                                    isRowSelected -> AccentCyan
+                                    else -> CockpitOutline
+                                }
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = dev.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${dev.vidPidHex} • ${dev.driverName}" +
+                                            if (dev.hasPermission) " • Ready" else " • Needs USB permission",
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (dev.hasPermission) AccentEmerald else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Button(
+                                    onClick = { onConnectUsbDevice(dev) },
+                                    enabled = !uiState.isBusyConnecting,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isRowConnected) AccentEmerald else AccentCyan,
+                                        contentColor = CockpitBackground
+                                    ),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(
+                                        text = if (isRowConnected) "Live" else "Connect",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

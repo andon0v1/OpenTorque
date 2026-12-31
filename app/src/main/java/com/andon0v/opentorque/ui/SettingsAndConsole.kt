@@ -198,6 +198,8 @@ fun SettingsScreen(
     onAutoConnectOnLaunchChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
     onHapticAlertsChange: (Boolean) -> Unit,
+    onShiftLightEnabledChange: (Boolean) -> Unit,
+    onShiftRpmThresholdChange: (Int) -> Unit,
     onOpenThresholdEditor: () -> Unit,
     onAutoRecordCsvChange: (Boolean) -> Unit,
     onOpenTripsViewer: () -> Unit,
@@ -586,13 +588,13 @@ fun SettingsScreen(
             )
         }
 
-        // 4) Alarms & Haptics
+        // 4) Alarms, Shift Warning & Haptics
         SettingsSectionCard(
             badge = "4 • ALARMS & HAPTICS",
-            title = "Alert Thresholds & Haptic Feedback",
+            title = "Alert Thresholds, Shift Light & Haptics",
             subtitle = "Coolant ${uiState.thresholds.coolantWarnC}/${uiState.thresholds.coolantCriticalC}°C • " +
                 "Battery ${"%.1f".format(Locale.US, uiState.thresholds.voltageLowWarnV)}–${"%.1f".format(Locale.US, uiState.thresholds.voltageHighWarnV)}V • " +
-                "Load ${uiState.thresholds.engineLoadWarnPct.toInt()}%"
+                "Shift ${if (uiState.shiftLightEnabled) "${uiState.shiftRpmThreshold} RPM" else "Off"}"
         ) {
             InlineToggleRow(
                 title = "Haptic Alerts",
@@ -600,6 +602,24 @@ fun SettingsScreen(
                 checked = uiState.hapticAlertsEnabled,
                 onCheckedChange = onHapticAlertsChange
             )
+
+            HorizontalDivider(color = CockpitOutline)
+
+            InlineToggleRow(
+                title = "RPM Shift / Redline Warning",
+                subtitle = "Highlight RPM gauge border & arc at ${"%,d".format(Locale.US, uiState.shiftRpmThreshold)} RPM",
+                checked = uiState.shiftLightEnabled,
+                onCheckedChange = onShiftLightEnabledChange
+            )
+
+            ThresholdRow(
+                label = "Shift RPM Threshold",
+                valueText = "%,d".format(Locale.US, uiState.shiftRpmThreshold),
+                onMinus = { onShiftRpmThresholdChange(uiState.shiftRpmThreshold - 100) },
+                onPlus = { onShiftRpmThresholdChange(uiState.shiftRpmThreshold + 100) }
+            )
+
+            HorizontalDivider(color = CockpitOutline)
 
             OutlinedButton(
                 onClick = onOpenThresholdEditor,

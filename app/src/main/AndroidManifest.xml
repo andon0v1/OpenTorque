@@ -2,13 +2,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Bluetooth hardware is optional so devices without BT can still use Mock ECU mode -->
+    <!-- Bluetooth & USB Host hardware are optional so devices without them can still use Mock/Wi-Fi -->
     <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
+    <!-- Network permissions for Wi-Fi / TCP ELM327 adapters -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Legacy Bluetooth permissions for Android 8.0 (API 26) through Android 11 (API 30) -->
     <uses-permission

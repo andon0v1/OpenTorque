@@ -480,4 +480,144 @@ object AutomotiveIcons {
             }
         }.build()
     }
+
+    val Wifi: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Wifi",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(2.5f, 9.5f)
+                quadTo(12f, 2.5f, 21.5f, 9.5f)
+                moveTo(6f, 13f)
+                quadTo(12f, 8.2f, 18f, 13f)
+                moveTo(9.5f, 16.5f)
+                quadTo(12f, 14.3f, 14.5f, 16.5f)
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 18.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 21.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 18.5f)
+                close()
+            }
+        }.build()
+    }
+
+    val Usb: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Usb",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 3f)
+                lineTo(12f, 19f)
+                moveTo(9.5f, 5.5f)
+                lineTo(12f, 3f)
+                lineTo(14.5f, 5.5f)
+                moveTo(12f, 15f)
+                lineTo(7f, 12f)
+                lineTo(7f, 9.5f)
+                moveTo(12f, 12.5f)
+                lineTo(17f, 9.5f)
+                lineTo(17f, 7.5f)
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 18.5f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 22.5f)
+                arcTo(2f, 2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 18.5f)
+                close()
+            }
+        }.build()
+    }
+
+    val Timer: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Timer",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9f, 2.5f)
+                lineTo(15f, 2.5f)
+                moveTo(12f, 6f)
+                arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12.01f, 6f)
+                close()
+                moveTo(12f, 13.5f)
+                lineTo(15.5f, 10f)
+            }
+        }.build()
+    }
+
+    /**
+     * Universal multi-transport connection hub icon (representing Bluetooth, Wi-Fi, USB OTG & Simulator)
+     * for the main Connection navigation tab without pulling in `material-icons-extended`.
+     */
+    val ConnectionHub: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ConnectionHub",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            // Spokes connecting the central adapter hub to three peripheral transport nodes
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(12f, 9f)
+                lineTo(12f, 5.5f)
+                moveTo(9.4f, 13.5f)
+                lineTo(6.2f, 16.5f)
+                moveTo(14.6f, 13.5f)
+                lineTo(17.8f, 16.5f)
+            }
+            // Central hub circle + 3 transport nodes
+            path(fill = SolidColor(Color.Black)) {
+                // Center node (r=3 at 12,12)
+                moveTo(12f, 9f)
+                arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 15f)
+                arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 9f)
+                close()
+                // Top node (r=2.2 at 12,4.2)
+                moveTo(12f, 2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 6.4f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 2f)
+                close()
+                // Bottom-left node (r=2.2 at 5,18)
+                moveTo(5f, 15.8f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 5f, 20.2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 5f, 15.8f)
+                close()
+                // Bottom-right node (r=2.2 at 19,18)
+                moveTo(19f, 15.8f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 19f, 20.2f)
+                arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = true, isPositiveArc = false, 19f, 15.8f)
+                close()
+            }
+        }.build()
+    }
 }
