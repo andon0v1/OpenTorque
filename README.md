@@ -1,4 +1,4 @@
-﻿# OpenTorque
+﻿# <img src="docs/app-icon.svg" width="40" align="absmiddle" alt="OpenTorque icon" /> OpenTorque
 
 [![Android CI](https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml/badge.svg)](https://github.com/andon0v1/OpenTorque/actions/workflows/android-ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/andon0v1/OpenTorque)](https://github.com/andon0v1/OpenTorque/releases/latest)
@@ -68,3 +68,4 @@ Build and run unit tests + Android Lint + test APK assembly locally:
 ```bash
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
 ```
+

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="10 10 88 88" role="img" aria-label="OpenTorque app icon">
+  <defs>
+    <clipPath id="icon-mask">
+      <rect x="10" y="10" width="88" height="88" rx="20" ry="20" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#icon-mask)">
+    <!-- Background: dark carbon base -->
+    <rect x="10" y="10" width="88" height="88" fill="#0D1117" />
+
+    <!-- Subtle elevated outer bezel ring -->
+    <circle cx="54" cy="54" r="40" fill="none" stroke="#161B22" stroke-width="2.4" />
+
+    <!-- Subtle inner carbon dial plate -->
+    <circle cx="54" cy="54" r="34" fill="#11161D" stroke="#26303D" stroke-width="1" />
+
+    <!-- Foreground: main tachometer track (subtle slate) -->
+    <path
+      d="M34.08,70.71 A26,26 0 1,1 73.92,70.71"
+      fill="none"
+      stroke="#1F2B3A"
+      stroke-width="5.5"
+      stroke-linecap="round" />
+
+    <!-- Electric cyan tachometer arc (140 deg to 316 deg) -->
+    <path
+      d="M34.08,70.71 A26,26 0 0,1 72.70,35.94"
+      fill="none"
+      stroke="#00E5FF"
+      stroke-width="5.5"
+      stroke-linecap="round" />
+
+    <!-- Amber redline / high-torque arc (330 deg to 40 deg) -->
+    <path
+      d="M76.52,41.00 A26,26 0 0,1 73.92,70.71"
+      fill="none"
+      stroke="#FFB300"
+      stroke-width="5.5"
+      stroke-linecap="round" />
+
+    <!-- Subtle inner tick marks -->
+    <path
+      d="M54,34 L54,37.5 M35.5,54 L39,54 M40,40 L42.5,42.5"
+      fill="none"
+      stroke="#00E5FF"
+      stroke-width="2"
+      stroke-linecap="round" />
+    <path
+      d="M72.5,54 L69,54 M68,40 L65.5,42.5"
+      fill="none"
+      stroke="#FFB300"
+      stroke-width="2"
+      stroke-linecap="round" />
+
+    <!-- Gauge needle pointing into peak powerband (Amber #FFB300) -->
+    <path
+      d="M54,54 L70.2,40.8"
+      fill="none"
+      stroke="#FFB300"
+      stroke-width="3.6"
+      stroke-linecap="round" />
+
+    <!-- Center hub outer ring -->
+    <circle cx="54" cy="54" r="6" fill="#0D1117" stroke="#00E5FF" stroke-width="2.4" />
+
+    <!-- Center hub dot -->
+    <circle cx="54" cy="54" r="2.4" fill="#00E5FF" />
+
+    <!-- OBD / torque lightning bolt centered below hub -->
+    <path
+      d="M55.4,62.5 L49.0,70.2 L53.4,70.2 L52.0,77.2 L59.0,68.4 L54.5,68.4 Z"
+      fill="#FFB300" />
+  </g>
+</svg>
