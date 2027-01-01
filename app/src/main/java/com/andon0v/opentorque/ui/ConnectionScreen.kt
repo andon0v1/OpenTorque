@@ -7,9 +7,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -1361,7 +1364,9 @@ private fun WifiTcpAdapterCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
@@ -1372,7 +1377,10 @@ private fun WifiTcpAdapterCard(
                     enabled = isValid,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, CockpitOutline),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(R.string.action_select),
@@ -1390,19 +1398,25 @@ private fun WifiTcpAdapterCard(
                     },
                     enabled = isValid && !uiState.isBusyConnecting,
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AccentCyan,
                         contentColor = CockpitBackground,
                         disabledContainerColor = CockpitSurfaceHigh,
                         disabledContentColor = TextMuted
                     ),
-                    modifier = Modifier.weight(1.4f)
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(if (isConnected) R.string.state_connected else R.string.conn_wifi_connect_btn),
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

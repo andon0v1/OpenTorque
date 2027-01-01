@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,8 +57,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.andon0v.opentorque.R
@@ -151,7 +155,12 @@ fun FaultScannerScreen(
                         contentColor = TextPrimary
                     )
                 ) {
-                    Text(stringResource(R.string.dtc_clear_confirm_btn), maxLines = 1, softWrap = false)
+                    Text(
+                        text = stringResource(R.string.dtc_clear_confirm_btn),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true
+                    )
                 }
             },
             dismissButton = {
@@ -188,13 +197,16 @@ fun FaultScannerScreen(
         // Primary Scan / Clear Action Row
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = onScanClick,
                     enabled = uiState.isConnected && !uiState.isScanningDtcs && !uiState.isClearingDtcs,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AccentCyan,
                         contentColor = CockpitBackground,
@@ -203,7 +215,8 @@ fun FaultScannerScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
+                        .fillMaxHeight()
                 ) {
                     if (uiState.isScanningDtcs) {
                         CircularProgressIndicator(
@@ -215,7 +228,10 @@ fun FaultScannerScreen(
                         Text(
                             text = stringResource(R.string.dtc_scanning_btn),
                             style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            softWrap = true,
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
@@ -224,7 +240,10 @@ fun FaultScannerScreen(
                         Text(
                             text = stringResource(R.string.dtc_scan_btn),
                             style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            softWrap = true,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -234,6 +253,7 @@ fun FaultScannerScreen(
                     onClick = { showClearConfirmDialog = true },
                     enabled = uiState.isConnected && !uiState.isClearingDtcs && !uiState.isScanningDtcs,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     border = BorderStroke(
                         1.dp,
                         if (uiState.isConnected) AccentCrimson.copy(alpha = 0.7f) else CockpitOutline
@@ -244,7 +264,8 @@ fun FaultScannerScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
+                        .fillMaxHeight()
                 ) {
                     if (uiState.isClearingDtcs) {
                         CircularProgressIndicator(
@@ -256,7 +277,10 @@ fun FaultScannerScreen(
                         Text(
                             text = stringResource(R.string.dtc_clearing_btn),
                             style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            softWrap = true,
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
@@ -265,7 +289,10 @@ fun FaultScannerScreen(
                         Text(
                             text = stringResource(R.string.dtc_clear_btn),
                             style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            softWrap = true,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -276,7 +303,9 @@ fun FaultScannerScreen(
         // Secondary Diagnostics Row: Mode 0101 Readiness + Mode 02 Freeze Frame
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
@@ -291,17 +320,21 @@ fun FaultScannerScreen(
                         contentColor = AccentCyan,
                         disabledContentColor = TextMuted
                     ),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .heightIn(min = 42.dp)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(
                             if (uiState.isLoadingReadiness) R.string.state_loading else R.string.dtc_readiness_btn
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -318,17 +351,21 @@ fun FaultScannerScreen(
                         contentColor = AccentAmber,
                         disabledContentColor = TextMuted
                     ),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .heightIn(min = 42.dp)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(
                             if (uiState.isLoadingFreezeFrame) R.string.state_loading else R.string.dtc_freeze_frame_btn
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -338,7 +375,9 @@ fun FaultScannerScreen(
         // Offline DTC Lookup + Export Session Bundle Row
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
@@ -346,17 +385,21 @@ fun FaultScannerScreen(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, AccentEmerald.copy(alpha = 0.65f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentEmerald),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .heightIn(min = 42.dp)
+                        .fillMaxHeight()
                 ) {
                     Icon(imageVector = AutomotiveIcons.Scan, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.dtc_offline_lookup_btn),
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -366,17 +409,21 @@ fun FaultScannerScreen(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, CockpitOutline),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .heightIn(min = 42.dp)
+                        .fillMaxHeight()
                 ) {
                     Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.dtc_session_bundle_btn),
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,8 +62,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.andon0v.opentorque.R
@@ -628,42 +631,56 @@ private fun TripDetailContent(
 
         // Bottom Share / Delete Actions
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
                 onClick = onShare,
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentCyan,
                     contentColor = CockpitBackground
                 ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             ) {
                 Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(R.string.trips_share_csv),
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    softWrap = false
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
             OutlinedButton(
                 onClick = onDelete,
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 border = BorderStroke(1.dp, AccentCrimson.copy(alpha = 0.7f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCrimson),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             ) {
                 Icon(imageVector = AutomotiveIcons.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(R.string.trips_delete_trip),
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    softWrap = false
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -678,7 +695,15 @@ private fun TripStatCell(
     accent: Color = TextPrimary
 ) {
     Column(modifier = modifier) {
-        Text(text = label.uppercase(Locale.US), style = MaterialTheme.typography.labelMedium, color = TextMuted)
+        Text(
+            text = label.uppercase(Locale.US),
+            style = MaterialTheme.typography.labelMedium,
+            lineHeight = 14.sp,
+            color = TextMuted,
+            maxLines = 2,
+            softWrap = true,
+            overflow = TextOverflow.Ellipsis
+        )
         Text(
             text = value,
             fontFamily = FontFamily.Monospace,

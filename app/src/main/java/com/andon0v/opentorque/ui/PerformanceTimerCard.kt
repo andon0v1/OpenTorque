@@ -5,9 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -125,7 +129,9 @@ fun PerformanceTimerCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val zeroDisplayTime = when {
@@ -150,7 +156,9 @@ fun PerformanceTimerCard(
                     splitText = zeroSplit?.let { stringResource(R.string.perf_timer_split_60_fmt, it) },
                     peaksText = zeroPeaks,
                     hint = localizedZeroHint(snapshot.zeroToTargetState),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
 
                 val rollDisplayTime = when {
@@ -173,7 +181,9 @@ fun PerformanceTimerCard(
                     splitText = null,
                     peaksText = rollPeaks,
                     hint = localizedRollHint(snapshot.rollOnState, displayUnits.speed),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
@@ -208,21 +218,23 @@ private fun TimerSubCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
@@ -270,9 +282,11 @@ private fun TimerSubCard(
                     text = stringResource(R.string.perf_timer_best_fmt, bestSeconds),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = AccentEmerald,
-                    maxLines = 1,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -282,8 +296,10 @@ private fun TimerSubCard(
                     text = splitText,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium,
+                    lineHeight = 15.sp,
                     color = TextSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -293,8 +309,10 @@ private fun TimerSubCard(
                     text = peaksText,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelSmall,
+                    lineHeight = 14.sp,
                     color = TextMuted,
-                    maxLines = 1,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -304,8 +322,10 @@ private fun TimerSubCard(
             Text(
                 text = hint,
                 style = MaterialTheme.typography.labelSmall,
+                lineHeight = 14.sp,
                 color = TextMuted,
                 maxLines = 2,
+                softWrap = true,
                 overflow = TextOverflow.Ellipsis
             )
         }

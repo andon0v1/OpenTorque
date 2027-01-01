@@ -13,12 +13,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +55,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -681,7 +685,9 @@ fun DashboardScreen(
         if (isLandscape) {
             if (showRpm || showSpeed || showCoolant) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (showRpm) {
@@ -703,7 +709,9 @@ fun DashboardScreen(
                             strokeWidth = 11.dp,
                             valueFontSize = 30.sp,
                             tickCount = 10,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     if (showSpeed) {
@@ -724,7 +732,9 @@ fun DashboardScreen(
                             strokeWidth = 10.dp,
                             valueFontSize = 28.sp,
                             tickCount = 8,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     if (showCoolant) {
@@ -745,7 +755,9 @@ fun DashboardScreen(
                             strokeWidth = 10.dp,
                             valueFontSize = 28.sp,
                             tickCount = 8,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                 }
@@ -780,7 +792,9 @@ fun DashboardScreen(
 
             if (showSpeed || showCoolant) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (showSpeed) {
@@ -800,7 +814,9 @@ fun DashboardScreen(
                             strokeWidth = 10.dp,
                             valueFontSize = 28.sp,
                             tickCount = 8,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     if (showCoolant) {
@@ -820,7 +836,9 @@ fun DashboardScreen(
                             strokeWidth = 10.dp,
                             valueFontSize = 28.sp,
                             tickCount = 8,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                 }
@@ -986,7 +1004,9 @@ private fun TelemetryCardGrid(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         chunked.forEach { rowCards ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 rowCards.forEach { spec ->
@@ -1001,7 +1021,9 @@ private fun TelemetryCardGrid(
                         peakProgress = spec.peakProgress,
                         peakText = spec.peakText,
                         supported = spec.supported,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
                 // Pad incomplete trailing row in 3/4-column landscape grid so card widths stay aligned
@@ -1089,15 +1111,19 @@ private fun TripRecordingBar(
                             )
                         },
                         style = MaterialTheme.typography.labelMedium,
+                        lineHeight = 15.sp,
                         color = TextSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1108,7 +1134,8 @@ private fun TripRecordingBar(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
+                        .heightIn(min = 38.dp)
+                        .fillMaxHeight()
                 ) {
                     Icon(
                         imageVector = AutomotiveIcons.Folder,
@@ -1120,8 +1147,11 @@ private fun TripRecordingBar(
                     Text(
                         text = stringResource(R.string.trip_bar_saved_trips_btn_fmt, uiState.savedTrips.size),
                         style = MaterialTheme.typography.labelMedium,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
                         color = TextPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1139,14 +1169,18 @@ private fun TripRecordingBar(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
+                        .heightIn(min = 38.dp)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(
                             if (uiState.isRecordingTrip) R.string.trip_bar_stop else R.string.trip_bar_record
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1187,24 +1221,26 @@ private fun CompactTelemetryCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
+                    lineHeight = 16.sp,
                     color = TextSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
+                        .padding(end = 6.dp)
                 )
                 Text(
                     text = pidLabel,
@@ -1281,8 +1317,10 @@ private fun CompactTelemetryCard(
                     Text(
                         text = peakText,
                         style = MaterialTheme.typography.labelMedium,
+                        lineHeight = 15.sp,
                         color = TextMuted,
-                        maxLines = 1,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

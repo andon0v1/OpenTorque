@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -761,7 +764,9 @@ fun SettingsScreen(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val latestTrip = uiState.savedTrips.firstOrNull()
@@ -783,13 +788,19 @@ fun SettingsScreen(
                     enabled = latestTrip != null,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, CockpitOutline),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(R.string.settings_share_latest_btn),
                         color = if (latestTrip != null) AccentCyan else TextMuted,
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -802,13 +813,19 @@ fun SettingsScreen(
                         1.dp,
                         if (uiState.savedTrips.isNotEmpty()) AccentCrimson.copy(alpha = 0.65f) else CockpitOutline
                     ),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
                     Text(
                         text = stringResource(R.string.settings_clear_trips_btn),
                         color = if (uiState.savedTrips.isNotEmpty()) AccentCrimson else TextMuted,
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1306,7 +1323,9 @@ fun CustomPidsDialog(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
@@ -1317,7 +1336,9 @@ fun CustomPidsDialog(
                             isError = false
                         },
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, CockpitOutline)
+                        border = BorderStroke(1.dp, CockpitOutline),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxHeight()
                     ) {
                         Text(
                             text = stringResource(R.string.custom_pids_sample_btn),
@@ -1337,7 +1358,9 @@ fun CustomPidsDialog(
                             isError = false
                         },
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, CockpitOutline)
+                        border = BorderStroke(1.dp, CockpitOutline),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxHeight()
                     ) {
                         Text(
                             text = stringResource(R.string.action_copy),
@@ -1366,12 +1389,19 @@ fun CustomPidsDialog(
                             containerColor = AccentCyan,
                             contentColor = CockpitBackground
                         ),
-                        modifier = Modifier.weight(1f)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .fillMaxHeight()
                     ) {
                         Text(
                             text = stringResource(R.string.custom_pids_validate_save_btn),
                             style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
+                            lineHeight = 16.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            softWrap = true,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
