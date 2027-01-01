@@ -1,3 +1,478 @@
-<resources>
-    <string name="app_name">OpenTorque</string>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="PluralsCandidate">
+    <string name="app_name" translatable="false">OpenTorque</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_share">Share</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_reset_defaults">Reset Defaults</string>
+    <string name="action_select">Select</string>
+    <string name="action_stay">Stay</string>
+    <string name="action_exit">Exit</string>
+    <string name="action_disconnect_and_exit">Disconnect &amp; Exit</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="state_loading">Loading…</string>
+    <string name="state_busy_ellipsis">…</string>
+    <string name="state_connected">Connected</string>
+    <string name="state_disconnected">Disconnected</string>
+    <string name="state_connecting">Connecting…</string>
+    <string name="state_error">Error</string>
+    <string name="state_live">Live</string>
+    <string name="state_selected">SELECTED</string>
+    <string name="state_connected_caps">CONNECTED</string>
+    <string name="ot_state_off">Off</string>
+    <string name="state_not_supported">Not supported</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_fault_codes">Fault Codes</string>
+    <string name="nav_connection">Connection</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_rail_dashboard">Dash</string>
+    <string name="nav_rail_faults">Faults</string>
+    <string name="nav_rail_connection">Link</string>
+    <string name="nav_rail_settings">Prefs</string>
+
+    <!-- Top Bar & Exit Dialog -->
+    <string name="status_reconnecting_fmt">Reconnecting (%1$d/%2$d)…</string>
+    <string name="status_connected_target_fmt">Connected • %1$s</string>
+    <string name="status_disconnected_target_fmt">Disconnected • %1$s</string>
+    <string name="exit_dialog_title">Exit OpenTorque?</string>
+    <string name="exit_dialog_body_active">Active CSV trip logging will be flushed, the background telemetry service will stop, and the ELM327 adapter will be cleanly disconnected before closing.</string>
+    <string name="exit_dialog_body_idle">Close OpenTorque now?</string>
+
+    <!-- Safety Disclaimer Dialog -->
+    <string name="disclaimer_title">Driver Safety &amp; OBD-II Notice</string>
+    <string name="disclaimer_body_1">Do not interact with OpenTorque while driving. Pull over safely before scanning, clearing fault codes, or exporting trip logs.</string>
+    <string name="disclaimer_body_2">OpenTorque is an informational OBD-II diagnostic aid provided as-is. Always verify critical warnings and clearing actions against manufacturer service procedures.</string>
+    <string name="disclaimer_understand">I Understand</string>
+
+    <!-- Cockpit Presets & Dashboard Controls -->
+    <string name="preset_drive">Drive</string>
+    <string name="preset_performance">Performance</string>
+    <string name="preset_fuel">Fuel</string>
+    <string name="polling_short_adaptive">Adaptive</string>
+    <string name="polling_short_uniform">Uniform</string>
+    <string name="dashboard_hz_fmt">%1$.1f Hz • %2$s</string>
+    <string name="dashboard_seeding_fmt">Seeding… • %1$s</string>
+    <string name="dashboard_reset_peaks">Reset Peaks</string>
+    <string name="dashboard_night_hud">Night HUD</string>
+    <string name="dashboard_shift_badge">SHIFT</string>
+
+    <!-- Core Sensors & Telemetry Cards -->
+    <string name="sensor_engine_speed">Engine Speed</string>
+    <string name="sensor_rpm_short">RPM</string>
+    <string name="sensor_speed">Speed</string>
+    <string name="sensor_coolant">Coolant</string>
+    <string name="sensor_coolant_temp">Coolant Temp</string>
+    <string name="sensor_intake_air">Intake Air</string>
+    <string name="sensor_intake_air_temp">Intake Air Temp</string>
+    <string name="sensor_boost_vacuum">Boost / Vacuum</string>
+    <string name="sensor_measured_afr">Measured AFR</string>
+    <string name="sensor_instant_economy">Instant Economy</string>
+    <string name="sensor_avg_economy">Avg Economy</string>
+    <string name="sensor_fuel_economy">Fuel Economy</string>
+    <string name="sensor_battery">Battery</string>
+    <string name="sensor_battery_voltage">Battery Voltage</string>
+    <string name="sensor_throttle">Throttle</string>
+    <string name="sensor_timing_advance">Timing Advance</string>
+    <string name="sensor_wideband_lambda">Wideband λ</string>
+    <string name="sensor_wideband_voltage">Wideband O2 V</string>
+    <string name="sensor_o2_b1s1_pre_cat">O2 B1S1 (Pre-Cat)</string>
+    <string name="sensor_o2_b1s1_short">O2 B1S1 (NB)</string>
+    <string name="sensor_o2_b1s2_post_cat">O2 B1S2 (Post-Cat)</string>
+    <string name="sensor_o2_b1s2_short">O2 B1S2 V</string>
+    <string name="sensor_barometric">Barometric</string>
+    <string name="sensor_barometric_pressure">Barometric Pressure</string>
+    <string name="sensor_engine_load">Engine Load</string>
+    <string name="sensor_stft_b1">STFT Bank 1</string>
+    <string name="sensor_ltft_b1">LTFT Bank 1</string>
+    <string name="sensor_maf_air_flow">MAF Air Flow</string>
+    <string name="sensor_volumetric_eff">Volumetric Eff.</string>
+    <string name="sensor_wheel_power">Wheel Power</string>
+    <string name="sensor_torque_est">Torque Est.</string>
+    <string name="sensor_power_torque">Power &amp; Torque</string>
+    <string name="sensor_trip_moving">Trip Moving</string>
+    <string name="sensor_trip_stationary">Trip Stationary</string>
+    <string name="sensor_trip_timers">Trip Timers</string>
+    <string name="sensor_performance_timers">Performance Timers</string>
+    <string name="sensor_scrolling_chart">Scrolling Chart</string>
+    <string name="sensor_temperature">Temperature</string>
+    <string name="sensor_voltage">Voltage</string>
+    <string name="sensor_load">Load</string>
+    <string name="sensor_afr">AFR</string>
+
+    <!-- Dashboard Subtitles & Statuses -->
+    <string name="coolant_awaiting_data">Awaiting data</string>
+    <string name="coolant_critical">CRITICAL</string>
+    <string name="coolant_warning">Warning</string>
+    <string name="coolant_normal">Normal</string>
+    <string name="coolant_cold">Cold engine</string>
+    <string name="subtitle_vehicle_sensor">Vehicle sensor</string>
+    <string name="subtitle_not_connected">Not connected</string>
+    <string name="subtitle_map_baro_fmt">MAP %1$d • Baro %2$d kPa</string>
+    <string name="subtitle_stoich_fmt">Stoich %1$.1f</string>
+    <string name="subtitle_stationary">Stationary</string>
+    <string name="subtitle_live_maf_map_afr">Live MAF / MAP + AFR</string>
+    <string name="subtitle_session_integrated">Session integrated</string>
+    <string name="subtitle_stft_fmt">STFT %1$s%%</string>
+    <string name="subtitle_trim_fmt">Trim %1$s%%</string>
+    <string name="subtitle_narrowband_sensor">Narrowband sensor</string>
+    <string name="subtitle_ambient_boost_ref">Ambient boost ref.</string>
+    <string name="subtitle_waiting_motion">Waiting (&gt;5 km/h)</string>
+    <string name="subtitle_mass_kg_fmt">%1$d kg mass</string>
+    <string name="subtitle_active">Active</string>
+    <string name="subtitle_paused">Paused</string>
+    <string name="subtitle_idling">Idling</string>
+    <string name="subtitle_standby">Standby</string>
+    <string name="range_min_max_fmt">Min %1$s • Max %2$s</string>
+
+    <!-- Dashboard Footer & Trip Recording Bar -->
+    <string name="dashboard_connection_error">Connection Error</string>
+    <string name="dashboard_ready_to_connect">Ready to Connect</string>
+    <string name="dashboard_ready_body_fmt">Connect to %1$s to discover Mode 01 PIDs (0100→0120), stream live %2$s telemetry, and record CSV trips.</string>
+    <string name="dashboard_initializing_elm">Initializing ELM327…</string>
+    <string name="dashboard_connect_target_fmt">Connect %1$s</string>
+    <string name="dashboard_adapter_label">ADAPTER</string>
+    <string name="dashboard_supported_pids_label">SUPPORTED PIDS (0100/0120)</string>
+    <string name="dashboard_supported_pids_active_fmt">%1$d active%2$s</string>
+    <string name="trip_bar_recording">REC • Trip CSV Logging</string>
+    <string name="trip_bar_title">Trip Data Logger</string>
+    <string name="trip_bar_progress_fmt">%1$s • %2$d rows</string>
+    <string name="trip_bar_saved_count_fmt">%1$d saved trip(s)</string>
+    <string name="trip_bar_saved_trips_btn_fmt">Saved Trips (%1$d)</string>
+    <string name="trip_bar_record">Record Trip</string>
+    <string name="trip_bar_stop">Stop Recording</string>
+
+    <!-- Night HUD -->
+    <string name="hud_boost_vac">BOOST / VAC</string>
+    <string name="hud_coolant">COOLANT</string>
+    <string name="hud_battery">BATTERY</string>
+    <string name="hud_tap_to_exit">Tap anywhere to exit Night HUD</string>
+
+    <!-- Live Telemetry Chart -->
+    <string name="chart_header">LIVE TELEMETRY CHART</string>
+    <string name="chart_paused_samples_fmt">Paused • %1$d samples</string>
+    <string name="chart_scrolling_samples_fmt">Scrolling • %1$d samples</string>
+    <string name="chart_stat_current">CURRENT</string>
+    <string name="chart_stat_min">MIN</string>
+    <string name="chart_stat_max">MAX</string>
+    <string name="chart_empty_prompt_fmt">Connect to stream %1$s chart…</string>
+
+    <!-- Performance Timers -->
+    <string name="perf_timers_header">PERFORMANCE TIMERS</string>
+    <string name="perf_timers_subtitle_fmt">Interpolated OBD-II speed runs (%1$s)</string>
+    <string name="perf_timer_state_idle">Waiting</string>
+    <string name="perf_timer_state_ready">Ready</string>
+    <string name="perf_timer_state_running">Running…</string>
+    <string name="perf_timer_state_completed">Done</string>
+    <string name="perf_timer_state_aborted">Aborted</string>
+    <string name="perf_timer_best_fmt">Best Time: %1$.2fs</string>
+    <string name="perf_timer_split_60_fmt">0–60 km/h: %1$.2fs</string>
+    <string name="perf_timer_hint_zero_idle">Stop completely (1.0s) to arm</string>
+    <string name="perf_timer_hint_zero_ready">Ready — launch to start</string>
+    <string name="perf_timer_hint_running">Measuring…</string>
+    <string name="perf_timer_hint_zero_done">Completed — stop (1.0s) to re-arm</string>
+    <string name="perf_timer_hint_zero_aborted">Aborted — stop (1.0s) to re-arm</string>
+    <string name="perf_timer_hint_roll_idle_kmh">Drop below 78 km/h to arm</string>
+    <string name="perf_timer_hint_roll_idle_mph">Drop below 48 mph to arm</string>
+    <string name="perf_timer_hint_roll_ready_kmh">Armed — accelerate past 80 km/h</string>
+    <string name="perf_timer_hint_roll_ready_mph">Armed — accelerate past 50 mph</string>
+    <string name="perf_timer_hint_roll_done">Completed — slow down to re-arm</string>
+    <string name="perf_timer_hint_roll_aborted">Aborted — slow down to re-arm</string>
+
+    <!-- Fault Scanner Screen -->
+    <string name="dtc_filter_all">All</string>
+    <string name="dtc_filter_stored">Stored</string>
+    <string name="dtc_filter_pending">Pending</string>
+    <string name="dtc_filter_permanent">Permanent</string>
+    <string name="dtc_filter_count_fmt">%1$s (%2$d)</string>
+    <string name="dtc_clear_dialog_title">Clear Fault Codes?</string>
+    <string name="dtc_clear_dialog_body">This sends OBD-II Mode 04 to erase stored and pending diagnostic trouble codes and reset the Check Engine indicator. Permanent (Mode 0A) codes clear automatically after the ECU completes its drive cycle.</string>
+    <string name="dtc_clear_confirm_btn">Clear Codes (Mode 04)</string>
+    <string name="dtc_scan_btn">Scan Codes</string>
+    <string name="dtc_scanning_btn">Scanning…</string>
+    <string name="dtc_clear_btn">Clear Codes</string>
+    <string name="dtc_clearing_btn">Clearing…</string>
+    <string name="dtc_readiness_btn">Readiness (0101)</string>
+    <string name="dtc_freeze_frame_btn">Freeze Frame (02)</string>
+    <string name="dtc_offline_lookup_btn">Offline DTC Lookup</string>
+    <string name="dtc_session_bundle_btn">Session Bundle (.zip)</string>
+    <string name="dtc_empty_not_connected_title">Not Connected</string>
+    <string name="dtc_empty_not_connected_desc">Connect to the Mock ECU or an ELM327 adapter to scan DTCs, Mode 09 VIN, Readiness, and Freeze Frame — or use Offline DTC Lookup above anytime.</string>
+    <string name="dtc_empty_none_found_title">No Trouble Codes Found</string>
+    <string name="dtc_empty_filter_none_fmt">No %1$s Codes</string>
+    <string name="dtc_empty_none_found_desc">Modes 03, 07, and 0A returned zero active fault codes.</string>
+    <string name="dtc_empty_filter_switch_desc">Switch filter chips above to inspect codes with other statuses.</string>
+    <string name="dtc_restore_demo_faults">Restore Demo Faults</string>
+    <string name="dtc_ready_to_scan_title">Ready to Scan</string>
+    <string name="dtc_ready_to_scan_desc">Tap Scan Codes to query Modes 03 (Stored), 07 (Pending), and 0A (Permanent).</string>
+    <string name="dtc_summary_offline_title">Fault Scanner Offline</string>
+    <string name="dtc_summary_offline_desc">Connect to an ECU to query Modes 03/07/0A, Readiness, Freeze Frame &amp; Mode 09 VIN.</string>
+    <string name="dtc_summary_ready_title">Diagnostics Ready</string>
+    <string name="dtc_summary_ready_desc">Tap Scan Codes to inspect Stored (03), Pending (07), and Permanent (0A) DTCs.</string>
+    <string name="dtc_summary_clear_title">System Clear</string>
+    <string name="dtc_summary_clear_desc">Zero Stored, Pending, or Permanent trouble codes detected.</string>
+    <string name="dtc_summary_found_one">1 Trouble Code Found</string>
+    <string name="dtc_summary_found_many_fmt">%1$d Trouble Codes Found</string>
+    <string name="dtc_summary_breakdown_fmt">%1$d stored • %2$d pending • %3$d permanent</string>
+
+    <!-- Mode 09 Vehicle ECU Info -->
+    <string name="ecu_info_header">VEHICLE ECU INFO (MODE 09)</string>
+    <string name="ecu_info_querying">Querying Mode 0902 (VIN) &amp; 0904 (CalID)…</string>
+    <string name="ecu_info_unavailable">ECU did not report Mode 09 VIN or Calibration ID.</string>
+    <string name="ecu_info_vin_label">VIN (0902)</string>
+    <string name="ecu_info_copy_vin">Copy VIN</string>
+    <string name="ecu_info_vin_copied">VIN copied</string>
+    <string name="ecu_info_calid_label">CALIBRATION ID (0904)</string>
+    <string name="ecu_info_copy_calid">Copy Calibration ID</string>
+    <string name="ecu_info_calid_copied">Calibration ID copied</string>
+
+    <!-- Offline DTC Dictionary Dialog -->
+    <string name="dtc_dict_title">Offline DTC Dictionary</string>
+    <string name="dtc_dict_subtitle_fmt">%1$d SAE J2012 codes + OEM subsystem fallback</string>
+    <string name="dtc_dict_search_placeholder">Enter code (e.g. P0171, P1234) or keyword…</string>
+
+    <!-- Readiness Monitors & Freeze Frame -->
+    <string name="readiness_title">Readiness Monitors (0101)</string>
+    <string name="readiness_ignition_spark">Spark / Gasoline</string>
+    <string name="readiness_ignition_compression">Compression / Diesel</string>
+    <string name="readiness_mil_on_fmt">MIL ON (%1$d)</string>
+    <string name="readiness_mil_off">MIL OFF</string>
+    <string name="readiness_na">N/A</string>
+    <string name="readiness_ready">READY</string>
+    <string name="readiness_not_ready">NOT READY</string>
+    <string name="readiness_mon_misfire">Misfire</string>
+    <string name="readiness_mon_fuel_system">Fuel System</string>
+    <string name="readiness_mon_components">Components</string>
+    <string name="readiness_mon_catalyst">Catalyst</string>
+    <string name="readiness_mon_heated_catalyst">Heated Catalyst</string>
+    <string name="readiness_mon_evap">EVAP System</string>
+    <string name="readiness_mon_secondary_air">Secondary Air</string>
+    <string name="readiness_mon_o2_sensor">O2 Sensor</string>
+    <string name="readiness_mon_o2_heater">O2 Heater</string>
+    <string name="readiness_mon_egr_vvt">EGR / VVT</string>
+    <string name="readiness_mon_nmhc_catalyst">NMHC Catalyst</string>
+    <string name="readiness_mon_nox_scr">NOx / SCR</string>
+    <string name="readiness_mon_boost_pressure">Boost Pressure</string>
+    <string name="readiness_mon_exhaust_gas_sensor">Exhaust Gas Sensor</string>
+    <string name="readiness_mon_pm_filter">PM Filter</string>
+    <string name="freeze_frame_title">Freeze Frame (Mode 02)</string>
+    <string name="freeze_frame_stft_b1">STFT B1</string>
+    <string name="freeze_frame_ltft_b1">LTFT B1</string>
+
+    <!-- Connection Screen -->
+    <string name="conn_filter_all">All</string>
+    <string name="conn_filter_favorites">Favorites ★</string>
+    <string name="conn_filter_obd_likely">OBD Likely</string>
+    <string name="conn_auto_connect_title">Auto-Connect on Startup</string>
+    <string name="conn_auto_connect_saved_fmt">Saved: %1$s (%2$s)</string>
+    <string name="conn_auto_connect_default_sub">Connects automatically to last paired adapter</string>
+    <string name="conn_auto_reconnect_title">Auto-Reconnect</string>
+    <string name="conn_auto_reconnect_sub">Retries 1s, 2s, 4s after unexpected drop</string>
+    <string name="conn_favorite_adapters_header">FAVORITE ADAPTERS</string>
+    <string name="conn_search_placeholder">Filter Bluetooth devices…</string>
+    <string name="conn_section_simulator">SIMULATOR</string>
+    <string name="conn_mock_ecu_title">Mock ECU (OBD-II Simulator)</string>
+    <string name="conn_mock_ecu_sub">Built-in ELM327 • Live SAE J1979 PIDs, Readiness, Freeze Frame &amp; DTCs</string>
+    <string name="conn_section_wifi">WI-FI / TCP ADAPTER</string>
+    <string name="conn_wifi_title">Wi-Fi / TCP ELM327</string>
+    <string name="conn_wifi_sub">Direct TCP socket • No Bluetooth required</string>
+    <string name="conn_wifi_host_label">Host / IP</string>
+    <string name="conn_wifi_port_label">Port</string>
+    <string name="conn_wifi_connect_btn">Connect Wi-Fi</string>
+    <string name="conn_section_usb">USB SERIAL (OTG)</string>
+    <string name="conn_usb_title">USB Serial (OTG)</string>
+    <string name="conn_usb_sub">FTDI, CP210x, CH340, PL2303 &amp; CDC/ACM</string>
+    <string name="conn_usb_refresh">Refresh USB</string>
+    <string name="conn_usb_baud_header">BAUD RATE (8N1 • DTR/RTS)</string>
+    <string name="conn_usb_baud_auto">Auto (115200 → 38400)</string>
+    <string name="conn_usb_unsupported">USB Host (OTG) is not supported on this device.</string>
+    <string name="conn_usb_empty">No USB OTG serial cables detected. Connect an ELM327 USB cable via OTG adapter and tap Refresh USB.</string>
+    <string name="conn_usb_dev_ready_fmt">%1$s • %2$s • Ready</string>
+    <string name="conn_usb_dev_needs_perm_fmt">%1$s • %2$s • Needs USB permission</string>
+    <string name="conn_section_ble">BLE 4.0 ADAPTERS</string>
+    <string name="conn_ble_stop_scan">Stop Scan</string>
+    <string name="conn_ble_scan">Scan BLE</string>
+    <string name="conn_ble_scanning_title">Scanning for BLE 4.0 Adapters…</string>
+    <string name="conn_ble_empty_title">No BLE Adapters Scanned</string>
+    <string name="conn_ble_scanning_desc">Listening for nearby ELM327 BLE dongles (FFF0, FFE0/FFE1, 18F0, Nordic UART)…</string>
+    <string name="conn_ble_empty_desc">Tap Scan BLE to discover BLE 4.0 OBD-II adapters such as Vgate iCar Pro BLE or vLinker.</string>
+    <string name="conn_ble_no_match_title">No Matching BLE Devices</string>
+    <string name="conn_ble_no_match_desc_fmt">Adjust the search box or filter chip above to view all %1$d scanned BLE device(s).</string>
+    <string name="conn_section_spp">PAIRED BLUETOOTH CLASSIC (SPP)</string>
+    <string name="conn_bt_not_loaded_title">Load Bluetooth Adapters</string>
+    <string name="conn_bt_not_loaded_desc">Grant Bluetooth permissions to list paired ELM327 Classic adapters or scan BLE 4.0 dongles.</string>
+    <string name="conn_bt_grant_and_load">Grant Permissions &amp; Load</string>
+    <string name="conn_bt_perm_denied_title">Bluetooth Permission Required</string>
+    <string name="conn_bt_perm_denied_desc">Android 12+ requires Nearby Devices permission (BLUETOOTH_CONNECT &amp; BLUETOOTH_SCAN) to access OBD-II adapters.</string>
+    <string name="conn_bt_grant_btn">Grant Permissions</string>
+    <string name="conn_bt_unavailable_title">Bluetooth Unavailable</string>
+    <string name="conn_bt_unavailable_desc">This device or emulator does not have Bluetooth hardware. You can continue testing with the Mock ECU simulator.</string>
+    <string name="conn_bt_disabled_title">Bluetooth Is Turned Off</string>
+    <string name="conn_bt_disabled_desc">Turn on Bluetooth to view paired Classic adapters or scan for BLE 4.0 OBD-II dongles.</string>
+    <string name="conn_bt_turn_on">Turn On Bluetooth</string>
+    <string name="conn_bt_no_paired_title">No Paired Classic Devices Found</string>
+    <string name="conn_bt_no_paired_desc">Tap Pair New ELM327 below to open Android Bluetooth settings. The list refreshes automatically when you return.</string>
+    <string name="conn_bt_pair_new_btn">Pair New ELM327</string>
+    <string name="conn_bt_no_match_title">No Matching Paired Devices</string>
+    <string name="conn_bt_no_match_desc_fmt">No paired adapters match the current search/filter (%1$d total paired).</string>
+    <string name="conn_pair_card_title">Pair a New Classic ELM327</string>
+    <string name="conn_pair_card_desc">Common PIN: 1234 or 0000. For BLE 4.0 dongles, use Scan BLE above without pairing in system settings. Paired devices refresh automatically on return.</string>
+    <string name="conn_state_failed">Connection Failed</string>
+    <string name="conn_simulated_elm">Simulated ELM327 v1.5</string>
+    <string name="conn_pids_count_fmt">0100/0120 PIDs: %1$d</string>
+    <string name="conn_atz_ready">ATZ → ATSP0 Ready</string>
+    <string name="conn_reconnect_next_fmt">Next attempt in %1$ds</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_language_badge">LANGUAGE</string>
+    <string name="settings_language_title">App Language</string>
+    <string name="settings_language_subtitle">Applies instantly across gauges, menus, and offline DTC dictionary</string>
+    <string name="settings_language_system">System Default</string>
+
+    <string name="settings_sec1_badge">1 • VEHICLE PROFILE</string>
+    <string name="settings_sec1_subtitle">Calibration used for Boost / Vacuum, Volumetric Efficiency, Fuel Economy &amp; Power/Torque</string>
+    <string name="settings_templates_header">QUICK-FILL TEMPLATES</string>
+    <string name="settings_template_compact">1.4L–1.6L Compact</string>
+    <string name="settings_template_turbo">1.8L–2.0L Turbo / Supercharged</string>
+    <string name="settings_template_diesel">2.0L Turbo Diesel</string>
+    <string name="settings_template_v6">3.0L+ V6 / SUV</string>
+    <string name="settings_template_custom">Custom</string>
+    <string name="settings_custom_vehicle_name">Custom Vehicle</string>
+    <string name="settings_profile_name_label">Profile Name</string>
+    <string name="settings_displacement_label">Displacement (L)</string>
+    <string name="settings_mass_label">Mass (kg)</string>
+    <string name="settings_fuel_type_fmt">FUEL TYPE (STOICH AFR: %1$.1f : 1)</string>
+    <string name="settings_fuel_petrol">Petrol 14.7</string>
+    <string name="settings_fuel_e10">E10 14.1</string>
+    <string name="settings_fuel_lpg">LPG 15.5</string>
+    <string name="settings_fuel_diesel">Diesel 14.5</string>
+    <string name="settings_baro_live_fmt">Live Baro (0133): %1$d kPa</string>
+    <string name="settings_baro_fallback_fmt">Baro fallback: %1$.1f kPa</string>
+
+    <string name="settings_sec2_badge">2 • UNITS &amp; COCKPIT DISPLAY</string>
+    <string name="settings_sec2_title">Display Units &amp; Visible Gauges</string>
+    <string name="settings_sec2_subtitle">Canonical SAE units stay intact for CSV trip logs and alarm math</string>
+    <string name="settings_keep_awake_title">Keep Screen Awake</string>
+    <string name="settings_keep_awake_sub">Prevents sleep while connected or in Night HUD</string>
+    <string name="settings_hide_unsupported_title">Hide Unsupported Sensors</string>
+    <string name="settings_hide_unsupported_sub">Hides gauges not supported by the connected ECU unless pinned below</string>
+    <string name="settings_visible_gauges_fmt">VISIBLE GAUGE MANAGER (%1$d/%2$d)</string>
+
+    <string name="settings_sec3_badge">3 • POLLING &amp; CONNECTION</string>
+    <string name="settings_sec3_title">ELM327 Cadence &amp; Background Keep-Alive</string>
+    <string name="settings_sec3_subtitle">Adaptive Two-Tier keeps RPM &amp; Boost responsive while rotating slow sensors</string>
+    <string name="settings_polling_mode_header">POLLING MODE</string>
+    <string name="settings_polling_adaptive">Adaptive Two-Tier (Recommended)</string>
+    <string name="settings_polling_uniform">Uniform All-PIDs</string>
+    <string name="settings_polling_interval_header">POLLING INTERVAL</string>
+    <string name="settings_interval_fast">Fast (100ms)</string>
+    <string name="settings_interval_balanced">Balanced (250ms)</string>
+    <string name="settings_interval_stable">Stable (500ms)</string>
+    <string name="settings_keep_bg_title">Keep Connected in Background</string>
+    <string name="settings_keep_bg_sub">Runs a connectedDevice foreground notification so telemetry &amp; CSV logging stay alive behind navigation apps</string>
+    <string name="settings_auto_connect_sub">Connect once at launch to your saved adapter</string>
+    <string name="settings_auto_reconnect_sub">Exponential backoff (1s, 2s, 4s) on unexpected socket drop</string>
+
+    <string name="settings_sec4_badge">4 • ALARMS &amp; HAPTICS</string>
+    <string name="settings_sec4_title">Alert Thresholds, Shift Light &amp; Haptics</string>
+    <string name="settings_sec4_subtitle_fmt">Coolant %1$d/%2$d°C • Battery %3$.1f–%4$.1fV • Shift %5$s</string>
+    <string name="settings_shift_rpm_value_fmt">%1$d RPM</string>
+    <string name="settings_haptics_title">Haptic Alerts</string>
+    <string name="settings_haptics_sub">Pulse vibration on new Warning or Critical threshold breach</string>
+    <string name="settings_shift_light_title">RPM Shift / Redline Warning</string>
+    <string name="settings_shift_light_sub_fmt">Highlight RPM gauge border &amp; arc at %1$s RPM</string>
+    <string name="settings_shift_rpm_label">Shift RPM Threshold</string>
+    <string name="settings_edit_thresholds_btn">Edit Alert Thresholds</string>
+
+    <string name="settings_sec5_badge">5 • TRIPS, CUSTOM PIDS &amp; ELM327 CONSOLE</string>
+    <string name="settings_sec5_title">Logging, Diagnostics &amp; Terminal</string>
+    <string name="settings_sec5_subtitle_fmt">%1$d saved CSV trip(s) • %2$d custom PID(s) • %3$d console lines</string>
+    <string name="settings_auto_csv_title">Auto-Record CSV on Connect</string>
+    <string name="settings_auto_csv_sub">Automatically start a new CSV trip log after ELM327 handshake</string>
+    <string name="settings_browse_trips_title">Browse &amp; Analyze Saved Trips</string>
+    <string name="settings_browse_trips_sub_fmt">%1$d saved trip(s) • Summary KPIs &amp; replay charts</string>
+    <string name="settings_share_latest_btn">Share Latest</string>
+    <string name="settings_clear_trips_btn">Clear Trips</string>
+    <string name="settings_clear_trips_title">Clear Saved Trips?</string>
+    <string name="settings_clear_trips_body_fmt">Delete all %1$d saved CSV trip log(s) from device storage?</string>
+    <string name="settings_clear_all_btn">Clear All</string>
+    <string name="settings_custom_pids_title">Custom PIDs (JSON)</string>
+    <string name="settings_custom_pids_sub_fmt">%1$d validated definition(s)</string>
+    <string name="settings_raw_terminal_title">ELM327 Raw Terminal</string>
+    <string name="settings_raw_terminal_sub_fmt">%1$d / %2$d TX/RX lines recorded</string>
+    <string name="settings_export_bundle_title">Export Session Bundle (.zip)</string>
+    <string name="settings_export_bundle_sub">Latest CSV trip, ELM327 log, DTCs, readiness &amp; freeze frame</string>
+    <string name="settings_about_header">ABOUT</string>
+    <string name="settings_about_desc">Universal SAE J1979 OBD-II Diagnostics &amp; Telemetry</string>
+    <string name="settings_view_disclaimer">View Driver Safety Disclaimer</string>
+
+    <!-- Threshold Editor, Custom PIDs & Raw Console Dialogs -->
+    <string name="thresholds_title">Alert Thresholds</string>
+    <string name="thresholds_subtitle">Evaluated on canonical SAE values (°C, V, %).</string>
+    <string name="thresholds_coolant_warn">Coolant Warning</string>
+    <string name="thresholds_coolant_crit">Coolant Critical</string>
+    <string name="thresholds_battery_low">Battery Low Warn</string>
+    <string name="thresholds_battery_high">Battery High Warn</string>
+    <string name="thresholds_load_warn">Engine Load Warn</string>
+    <string name="thresholds_trim_warn">Fuel Trim |%| Warn</string>
+    <string name="custom_pids_safe_note">Safe arithmetic only (A..D, numbers, + - * / and parentheses). Zero code execution.</string>
+    <string name="custom_pids_sample_btn">Sample</string>
+    <string name="custom_pids_validate_save_btn">Validate &amp; Save</string>
+    <string name="custom_pids_sample_loaded">Loaded sample definition. Tap Validate &amp; Save to store.</string>
+    <string name="custom_pids_copied">JSON copied to clipboard.</string>
+    <string name="custom_pids_saved_fmt">Saved %1$d validated Custom PID(s).</string>
+    <string name="custom_pids_invalid">Invalid Custom PID JSON.</string>
+    <string name="raw_console_title">ELM327 Raw Console</string>
+    <string name="raw_console_ring_fmt">Ring buffer (%1$d/%2$d lines)</string>
+    <string name="raw_console_empty">No ELM327 traffic logged yet.\nConnect to Mock ECU, Bluetooth Classic (SPP), or BLE to inspect TX/RX frames.</string>
+    <string name="raw_console_export_chooser">Export ELM327 Log</string>
+    <string name="share_latest_csv_chooser">Share Latest Trip CSV</string>
+    <string name="share_session_bundle_chooser">Export Session Bundle</string>
+
+    <!-- Trip Viewer Dialog -->
+    <string name="trips_title">Saved Trips</string>
+    <string name="trips_subtitle_fmt">%1$d recorded trip(s) • Tap any trip to inspect replay chart</string>
+    <string name="trips_empty">No trip logs recorded yet. Connect to an ECU and tap Record Trip on the Dashboard.</string>
+    <string name="trips_share_csv">Share CSV</string>
+    <string name="trips_delete_trip">Delete Trip</string>
+    <string name="trips_back_all">← All Trips</string>
+    <string name="trips_summary_header_fmt">TRIP SUMMARY • %1$d SAMPLES</string>
+    <string name="trips_stat_duration">Duration</string>
+    <string name="trips_stat_distance">Distance</string>
+    <string name="trips_stat_avg_econ">Avg Econ</string>
+    <string name="trips_stat_moving">Moving</string>
+    <string name="trips_stat_stationary">Stationary</string>
+    <string name="trips_stat_avg_speed">Avg Speed</string>
+    <string name="trips_stat_max_speed">Max Speed</string>
+    <string name="trips_stat_max_rpm">Max RPM</string>
+    <string name="trips_stat_max_coolant">Max Coolant</string>
+    <string name="trips_stat_max_boost">Max Boost</string>
+    <string name="trips_stat_min_vacuum">Min Vacuum</string>
+    <string name="trips_stat_min_battery">Min Battery</string>
+    <string name="trips_replay_header_fmt">REPLAY CHART (%1$d POINTS)</string>
+    <string name="trips_replay_min_fmt">Min: %1$s %2$s</string>
+    <string name="trips_replay_max_fmt">Max: %1$s %2$s</string>
+    <string name="trips_replay_empty_fmt">No %1$s samples recorded in this CSV.</string>
+    <string name="trips_export_chooser">Export Trip CSV</string>
+
+    <!-- Foreground Service Notification -->
+    <string name="notif_channel_name">Live OBD-II Telemetry</string>
+    <string name="notif_channel_desc">Displays active ELM327 connection status, live telemetry, and CSV trip recording controls.</string>
+    <string name="notif_title_reconnecting_fmt">OpenTorque • Reconnecting (%1$d/%2$d)</string>
+    <string name="notif_title_connecting_fmt">OpenTorque • Connecting %1$s</string>
+    <string name="notif_title_active_fmt">OpenTorque • %1$s</string>
+    <string name="notif_rec_fmt">REC (%1$d)</string>
+    <string name="notif_action_stop_trip">Stop Recording</string>
+    <string name="notif_action_start_trip">Record Trip</string>
 </resources>

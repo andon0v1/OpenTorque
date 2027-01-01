@@ -24,10 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.obd.AlertLevel
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.ThresholdEvaluator
@@ -136,17 +138,17 @@ fun NightHudOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HudPill(
-                    label = "BOOST / VAC",
+                    label = stringResource(R.string.hud_boost_vac),
                     value = "$boostText ${units.pressure.symbol}",
                     color = AccentCyan
                 )
                 HudPill(
-                    label = "COOLANT",
+                    label = stringResource(R.string.hud_coolant),
                     value = coolantVal?.let { "$it ${units.temp.symbol}" } ?: "—",
                     color = coolantColor
                 )
                 HudPill(
-                    label = "BATTERY",
+                    label = stringResource(R.string.hud_battery),
                     value = "${PidDecoder.formatVoltage(uiState.voltageV)} V",
                     color = voltageColor
                 )
@@ -160,7 +162,7 @@ fun NightHudOverlay(
             color = Color(0xFF161B22)
         ) {
             Text(
-                text = "Tap anywhere to exit Night HUD",
+                text = stringResource(R.string.hud_tap_to_exit),
                 style = MaterialTheme.typography.labelLarge,
                 color = TextSecondary,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)

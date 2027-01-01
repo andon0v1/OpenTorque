@@ -19,8 +19,11 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.andon0v.opentorque.obd.DtcDictionary
 import com.andon0v.opentorque.service.TelemetrySessionCoordinator
+import com.andon0v.opentorque.ui.LanguageManager
 import com.andon0v.opentorque.ui.OpenTorqueApp
 import com.andon0v.opentorque.ui.ScannerViewModel
 import com.andon0v.opentorque.ui.theme.OpenTorqueTheme
@@ -32,6 +35,9 @@ import org.junit.runner.RunWith
  * Deterministic Jetpack Compose UI smoke test suite verifying tab navigation,
  * Wi-Fi/USB connection sections, Mock ECU live telemetry connection,
  * Offline DTC Lookup search/close, and swipe-back Exit confirmation dialog.
+ *
+ * All label assertions resolve localized string resources via Instrumentation targetContext
+ * so the suite passes cleanly under any device or per-app locale (e.g., `en`, `bg`).
  */
 @RunWith(AndroidJUnit4::class)
 class OpenTorqueUiSmokeTest {
@@ -49,6 +55,15 @@ class OpenTorqueUiSmokeTest {
 
     private val hasLazyListScrollAction =
         SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+
+    private fun resString(id: Int): String =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+
+    private fun activeLanguageCode(): String {
+        val cfgLang = InstrumentationRegistry.getInstrumentation()
+            .targetContext.resources.configuration.locales[0]?.language
+        return LanguageManager.resolveEffectiveLanguageCode(cfgLang)
+    }
 
     private fun launchOpenTorque(): ScannerViewModel {
         val coordinator = TelemetrySessionCoordinator()
@@ -126,43 +141,63 @@ class OpenTorqueUiSmokeTest {
     fun navigateAllFourTabs_andVerifyWifiAndUsbSectionsOnConnection() {
         launchOpenTorque()
 
+        val engineSpeedTitle = resString(R.string.sensor_engine_speed).uppercase()
+        val navDashboard = resString(R.string.nav_dashboard)
+        val navFaults = resString(R.string.nav_fault_codes)
+        val navConnection = resString(R.string.nav_connection)
+        val navSettings = resString(R.string.nav_settings)
+        val offlineLookupLabel = resString(R.string.dtc_offline_lookup_btn)
+        val wifiTitle = resString(R.string.conn_wifi_title)
+        val usbTitle = resString(R.string.conn_usb_title)
+        val settingsLanguageTitle = resString(R.string.settings_language_title)
+        val settingsVehicleBadge = resString(R.string.settings_sec1_badge)
+
         // 1. Dashboard is initial tab
-        composeRule.onNodeWithText("ENGINE SPEED").assertIsDisplayed()
+        composeRule.onNodeWithText(engineSpeedTitle).assertIsDisplayed()
 
         // 2. Fault Codes tab
-        composeRule.onNodeWithText("Fault Codes").performClick()
+        composeRule.onNodeWithText(navFaults).performClick()
         composeRule.onAllNodes(hasLazyListScrollAction).onFirst()
-            .performScrollToNode(hasText("Offline DTC Lookup"))
-        composeRule.onNodeWithText("Offline DTC Lookup").assertIsDisplayed()
+            .performScrollToNode(hasText(offlineLookupLabel))
+        composeRule.onNodeWithText(offlineLookupLabel).assertIsDisplayed()
 
         // 3. Connection tab — verify Wi-Fi TCP and USB Serial (OTG) sections render
-        composeRule.onNodeWithText("Connection").performClick()
+        composeRule.onNodeWithText(navConnection).performClick()
         val connectionList = composeRule.onAllNodes(hasLazyListScrollAction).onFirst()
-        connectionList.performScrollToNode(hasText("Wi-Fi / TCP ELM327"))
-        composeRule.onNodeWithText("Wi-Fi / TCP ELM327").assertIsDisplayed()
-        connectionList.performScrollToNode(hasText("USB Serial (OTG)"))
-        composeRule.onNodeWithText("USB Serial (OTG)").assertIsDisplayed()
+        connectionList.performScrollToNode(hasText(wifiTitle))
+        composeRule.onNodeWithText(wifiTitle).assertIsDisplayed()
+        connectionList.performScrollToNode(hasText(usbTitle))
+        composeRule.onNodeWithText(usbTitle).assertIsDisplayed()
 
-        // 4. Settings tab
-        composeRule.onNodeWithText("Settings").performClick()
-        composeRule.onNodeWithText("VEHICLE PROFILE", substring = true).assertIsDisplayed()
+        // 4. Settings tab — verify Language picker & Vehicle Profile cards render
+        composeRule.onNodeWithText(navSettings).performClick()
+        composeRule.onNodeWithText(settingsLanguageTitle).assertIsDisplayed()
+        composeRule.onNodeWithText(settingsVehicleBadge, substring = true).assertIsDisplayed()
 
         // Navigate back to Dashboard
-        composeRule.onNodeWithText("Dashboard").performClick()
-        composeRule.onNodeWithText("ENGINE SPEED").assertIsDisplayed()
+        composeRule.onNodeWithText(navDashboard).performClick()
+        composeRule.onNodeWithText(engineSpeedTitle).assertIsDisplayed()
     }
 
     @Test
     fun connectMockEcu_showsConnectedStateAndLiveGaugesOnDashboard() {
         val viewModel = launchOpenTorque()
+        val navConnection = resString(R.string.nav_connection)
+        val navDashboard = resString(R.string.nav_dashboard)
+        val mockEcuTitle = resString(R.string.conn_mock_ecu_title)
+        val connectLabel = resString(R.string.action_connect)
+        val connectedState = resString(R.string.state_connected)
+        val engineSpeedTitle = resString(R.string.sensor_engine_speed).uppercase()
+        val rpmShort = resString(R.string.sensor_rpm_short)
+
         try {
-            composeRule.onNodeWithText("Connection").performClick()
+            composeRule.onNodeWithText(navConnection).performClick()
             val connectionList = composeRule.onAllNodes(hasLazyListScrollAction).onFirst()
-            connectionList.performScrollToNode(hasText("Mock ECU (OBD-II Simulator)"))
-            composeRule.onNodeWithText("Mock ECU (OBD-II Simulator)").performClick()
+            connectionList.performScrollToNode(hasText(mockEcuTitle))
+            composeRule.onNodeWithText(mockEcuTitle).performClick()
 
             // Trigger connection via top-bar Connect button
-            composeRule.onAllNodesWithText("Connect").onFirst().performClick()
+            composeRule.onAllNodesWithText(connectLabel).onFirst().performClick()
 
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 viewModel.uiState.value.isConnected && viewModel.uiState.value.rpm != null
@@ -170,11 +205,11 @@ class OpenTorqueUiSmokeTest {
 
             // Scroll back to ActiveConnectionCard at index 0 to assert Connected badge
             connectionList.performScrollToIndex(0)
-            composeRule.onNodeWithText("Connected").assertIsDisplayed()
+            composeRule.onNodeWithText(connectedState).assertIsDisplayed()
 
-            composeRule.onNodeWithText("Dashboard").performClick()
-            composeRule.onNodeWithText("ENGINE SPEED").assertIsDisplayed()
-            composeRule.onAllNodesWithText("RPM").onFirst().assertIsDisplayed()
+            composeRule.onNodeWithText(navDashboard).performClick()
+            composeRule.onNodeWithText(engineSpeedTitle).assertIsDisplayed()
+            composeRule.onAllNodesWithText(rpmShort).onFirst().assertIsDisplayed()
         } finally {
             viewModel.disconnect()
         }
@@ -184,30 +219,40 @@ class OpenTorqueUiSmokeTest {
     fun offlineDtcLookup_searchesP0171_showsTitle_andClosesCleanly() {
         launchOpenTorque()
 
-        composeRule.onNodeWithText("Fault Codes").performClick()
+        val navFaults = resString(R.string.nav_fault_codes)
+        val offlineLookupLabel = resString(R.string.dtc_offline_lookup_btn)
+        val dictTitle = resString(R.string.dtc_dict_title)
+        val closeLabel = resString(R.string.action_close)
+        val expectedP0171Title = DtcDictionary.lookup("P0171", activeLanguageCode()).title
+
+        composeRule.onNodeWithText(navFaults).performClick()
         composeRule.onAllNodes(hasLazyListScrollAction).onFirst()
-            .performScrollToNode(hasText("Offline DTC Lookup"))
-        composeRule.onNodeWithText("Offline DTC Lookup").performClick()
+            .performScrollToNode(hasText(offlineLookupLabel))
+        composeRule.onNodeWithText(offlineLookupLabel).performClick()
 
-        composeRule.onNodeWithText("Offline DTC Dictionary").assertIsDisplayed()
+        composeRule.onNodeWithText(dictTitle).assertIsDisplayed()
         composeRule.onNode(hasSetTextAction()).performTextInput("P0171")
-        composeRule.onNodeWithText("System Too Lean (Bank 1)", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(expectedP0171Title, substring = true).assertIsDisplayed()
 
-        composeRule.onNodeWithText("Close").performClick()
-        composeRule.onNodeWithText("Offline DTC Dictionary").assertDoesNotExist()
+        composeRule.onNodeWithText(closeLabel).performClick()
+        composeRule.onNodeWithText(dictTitle).assertDoesNotExist()
     }
 
     @Test
     fun systemBackOnDashboard_showsExitDialog_andStayDismissesCleanly() {
         launchOpenTorque()
 
-        composeRule.onNodeWithText("ENGINE SPEED").assertIsDisplayed()
+        val engineSpeedTitle = resString(R.string.sensor_engine_speed).uppercase()
+        val exitDialogTitle = resString(R.string.exit_dialog_title)
+        val stayLabel = resString(R.string.action_stay)
+
+        composeRule.onNodeWithText(engineSpeedTitle).assertIsDisplayed()
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.onBackPressedDispatcher.onBackPressed()
         }
 
-        composeRule.onNodeWithText("Exit OpenTorque?").assertIsDisplayed()
-        composeRule.onNodeWithText("Stay").performClick()
-        composeRule.onNodeWithText("Exit OpenTorque?").assertDoesNotExist()
+        composeRule.onNodeWithText(exitDialogTitle).assertIsDisplayed()
+        composeRule.onNodeWithText(stayLabel).performClick()
+        composeRule.onNodeWithText(exitDialogTitle).assertDoesNotExist()
     }
 }

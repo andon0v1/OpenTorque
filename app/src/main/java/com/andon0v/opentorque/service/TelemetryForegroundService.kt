@@ -200,12 +200,20 @@ class TelemetryForegroundService : Service() {
             "$converted${state.displayUnits.temp.symbol}"
         } ?: "—"
         val voltText = "${PidDecoder.formatVoltage(state.voltageV)}V"
-        val recText = if (state.isRecordingTrip) "REC (${state.tripSampleCount})" else "Live"
+        val recText = if (state.isRecordingTrip) {
+            getString(R.string.notif_rec_fmt, state.tripSampleCount)
+        } else {
+            getString(R.string.state_live)
+        }
 
         val title = when {
-            state.isReconnecting -> "OpenTorque • Reconnecting (${state.reconnectAttempt}/${state.reconnectMaxAttempts})"
-            state.isBusyConnecting -> "OpenTorque • Connecting ${state.activeTargetName}"
-            else -> "OpenTorque • ${state.activeTargetName}"
+            state.isReconnecting -> getString(
+                R.string.notif_title_reconnecting_fmt,
+                state.reconnectAttempt,
+                state.reconnectMaxAttempts
+            )
+            state.isBusyConnecting -> getString(R.string.notif_title_connecting_fmt, state.activeTargetName)
+            else -> getString(R.string.notif_title_active_fmt, state.activeTargetName)
         }
         val body = "$rpmText • $coolantText • $voltText • $recText"
 
@@ -222,12 +230,14 @@ class TelemetryForegroundService : Service() {
             .setContentIntent(contentPendingIntent)
             .addAction(
                 0,
-                if (state.isRecordingTrip) "Stop CSV Trip" else "Start CSV Trip",
+                getString(
+                    if (state.isRecordingTrip) R.string.notif_action_stop_trip else R.string.notif_action_start_trip
+                ),
                 toggleRecPendingIntent
             )
             .addAction(
                 0,
-                "Disconnect",
+                getString(R.string.action_disconnect),
                 disconnectPendingIntent
             )
             .build()
@@ -282,10 +292,10 @@ class TelemetryForegroundService : Service() {
             if (existing != null) return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Live OBD-II Telemetry",
+                context.getString(R.string.notif_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Displays active ELM327 connection status, live telemetry, and CSV trip recording controls."
+                description = context.getString(R.string.notif_channel_desc)
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)

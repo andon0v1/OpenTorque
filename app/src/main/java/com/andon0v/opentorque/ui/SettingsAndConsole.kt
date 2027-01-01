@@ -59,15 +59,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.ElmLogBuffer
@@ -148,7 +152,7 @@ fun SafetyDisclaimerDialog(
         },
         title = {
             Text(
-                text = "Driver Safety & OBD-II Notice",
+                text = stringResource(R.string.disclaimer_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = TextPrimary
             )
@@ -156,12 +160,12 @@ fun SafetyDisclaimerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Do not interact with OpenTorque while driving. Pull over safely before scanning, clearing fault codes, or exporting trip logs.",
+                    text = stringResource(R.string.disclaimer_body_1),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary
                 )
                 Text(
-                    text = "OpenTorque is an informational OBD-II diagnostic aid provided as-is. Always verify critical warnings and clearing actions against manufacturer service procedures.",
+                    text = stringResource(R.string.disclaimer_body_2),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -176,7 +180,12 @@ fun SafetyDisclaimerDialog(
                     contentColor = CockpitBackground
                 )
             ) {
-                Text(if (dismissible) "Close" else "I Understand", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = stringResource(if (dismissible) R.string.action_close else R.string.disclaimer_understand),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     )
@@ -212,10 +221,12 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val uriHandler = LocalUriHandler.current
     val profile = uiState.vehicleProfile
     val units = uiState.displayUnits
     val activeTemplate = remember(profile) { VehicleProfileTemplate.match(profile) }
+    var selectedLanguage by remember(configuration) { mutableStateOf(LanguageManager.getCurrentLanguage()) }
 
     var profileNameText by remember(profile.name) { mutableStateOf(profile.name) }
     var displacementText by remember(profile.displacementLiters) {
@@ -232,9 +243,9 @@ fun SettingsScreen(
             containerColor = CockpitSurface,
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
-            title = { Text("Clear Saved Trips?") },
+            title = { Text(stringResource(R.string.settings_clear_trips_title)) },
             text = {
-                Text("Delete all ${uiState.savedTrips.size} saved CSV trip log(s) from device storage?")
+                Text(stringResource(R.string.settings_clear_trips_body_fmt, uiState.savedTrips.size))
             },
             confirmButton = {
                 Button(
@@ -247,12 +258,12 @@ fun SettingsScreen(
                         contentColor = TextPrimary
                     )
                 ) {
-                    Text("Clear All")
+                    Text(stringResource(R.string.settings_clear_all_btn), maxLines = 1, softWrap = false)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearTripsConfirm = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary, maxLines = 1, softWrap = false)
                 }
             }
         )
@@ -265,14 +276,53 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1) Vehicle Profile (Universal starter templates, Displacement L, Mass kg, Fuel Type)
+        // Language / Език Picker Card
         SettingsSectionCard(
-            badge = "1 • VEHICLE PROFILE",
+            badge = stringResource(R.string.settings_language_badge),
+            title = stringResource(R.string.settings_language_title),
+            subtitle = stringResource(R.string.settings_language_subtitle)
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AppLanguage.entries.forEach { language ->
+                    val isSelected = selectedLanguage == language
+                    val label = if (language == AppLanguage.SYSTEM) {
+                        stringResource(R.string.settings_language_system)
+                    } else {
+                        language.nativeDisplayName
+                    }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedLanguage = language
+                            LanguageManager.setLanguage(language)
+                        },
+                        label = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = settingsChipColors(),
+                        border = settingsChipBorder(isSelected)
+                    )
+                }
+            }
+        }
+
+        // 1) Vehicle Profile (Universal starter templates, Displacement L, Mass kg, Fuel Type)
+        val customVehicleName = stringResource(R.string.settings_custom_vehicle_name)
+        SettingsSectionCard(
+            badge = stringResource(R.string.settings_sec1_badge),
             title = profile.name,
-            subtitle = "Calibration used for Boost / Vacuum, Volumetric Efficiency, Fuel Economy & Power/Torque"
+            subtitle = stringResource(R.string.settings_sec1_subtitle)
         ) {
             Text(
-                text = "QUICK-FILL TEMPLATES",
+                text = stringResource(R.string.settings_templates_header),
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted
             )
@@ -292,10 +342,17 @@ fun SettingsScreen(
                             if (presetProfile != null) {
                                 onUpdateVehicleProfile(presetProfile)
                             } else {
-                                onUpdateVehicleProfile(profile.copy(name = "Custom Vehicle"))
+                                onUpdateVehicleProfile(profile.copy(name = customVehicleName))
                             }
                         },
-                        label = { Text(template.label, style = MaterialTheme.typography.labelMedium) },
+                        label = {
+                            Text(
+                                text = stringResource(vehicleTemplateLabelRes(template)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         colors = settingsChipColors(),
                         border = settingsChipBorder(selected)
                     )
@@ -310,7 +367,7 @@ fun SettingsScreen(
                         onUpdateVehicleProfile(profile.copy(name = raw.trim()))
                     }
                 },
-                label = { Text("Profile Name") },
+                label = { Text(stringResource(R.string.settings_profile_name_label)) },
                 singleLine = true,
                 colors = settingsTextFieldColors(),
                 shape = RoundedCornerShape(12.dp),
@@ -331,7 +388,7 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    label = { Text("Displacement (L)") },
+                    label = { Text(stringResource(R.string.settings_displacement_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     colors = settingsTextFieldColors(),
@@ -349,7 +406,7 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    label = { Text("Mass (kg)") },
+                    label = { Text(stringResource(R.string.settings_mass_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = settingsTextFieldColors(),
@@ -359,7 +416,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "FUEL TYPE (STOICH AFR: ${"%.1f".format(Locale.US, profile.stoichAfr)} : 1)",
+                text = stringResource(R.string.settings_fuel_type_fmt, profile.stoichAfr),
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted
             )
@@ -382,7 +439,14 @@ fun SettingsScreen(
                                 )
                             )
                         },
-                        label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) },
+                        label = {
+                            Text(
+                                text = stringResource(fuelTypeLabelRes(preset)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         colors = settingsChipColors(),
                         border = settingsChipBorder(selected)
                     )
@@ -394,8 +458,9 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val baroLabel = uiState.barometricKpa?.let { "Live Baro (0133): $it kPa" }
-                    ?: "Baro fallback: ${"%.1f".format(Locale.US, profile.barometricKpa)} kPa"
+                val baroLabel = uiState.barometricKpa?.let {
+                    stringResource(R.string.settings_baro_live_fmt, it)
+                } ?: stringResource(R.string.settings_baro_fallback_fmt, profile.barometricKpa)
                 Text(
                     text = baroLabel,
                     fontFamily = FontFamily.Monospace,
@@ -410,7 +475,7 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Reset Defaults",
+                        text = stringResource(R.string.action_reset_defaults),
                         color = AccentCyan,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
@@ -434,30 +499,30 @@ fun SettingsScreen(
 
         // 2) Units & Cockpit Display
         SettingsSectionCard(
-            badge = "2 • UNITS & COCKPIT DISPLAY",
-            title = "Display Units & Visible Gauges",
-            subtitle = "Canonical SAE units stay intact for CSV trip logs and alarm math"
+            badge = stringResource(R.string.settings_sec2_badge),
+            title = stringResource(R.string.settings_sec2_title),
+            subtitle = stringResource(R.string.settings_sec2_subtitle)
         ) {
             UnitSelectorRow(
-                label = "Speed",
+                label = stringResource(R.string.sensor_speed),
                 options = SpeedUnit.entries.map { it to it.label },
                 selected = units.speed,
                 onSelect = { onUpdateDisplayUnits(units.copy(speed = it)) }
             )
             UnitSelectorRow(
-                label = "Temperature",
+                label = stringResource(R.string.sensor_temperature),
                 options = TempUnit.entries.map { it to it.label },
                 selected = units.temp,
                 onSelect = { onUpdateDisplayUnits(units.copy(temp = it)) }
             )
             UnitSelectorRow(
-                label = "Boost / Vacuum",
+                label = stringResource(R.string.sensor_boost_vacuum),
                 options = PressureUnit.entries.map { it to it.label },
                 selected = units.pressure,
                 onSelect = { onUpdateDisplayUnits(units.copy(pressure = it)) }
             )
             UnitSelectorRow(
-                label = "Fuel Economy",
+                label = stringResource(R.string.sensor_fuel_economy),
                 options = FuelEconomyUnit.entries.map { it to it.label },
                 selected = units.fuelEconomy,
                 onSelect = { onUpdateDisplayUnits(units.copy(fuelEconomy = it)) }
@@ -466,8 +531,8 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             InlineToggleRow(
-                title = "Keep Screen Awake",
-                subtitle = "Prevents sleep while connected or in Night HUD",
+                title = stringResource(R.string.settings_keep_awake_title),
+                subtitle = stringResource(R.string.settings_keep_awake_sub),
                 checked = uiState.keepScreenAwake,
                 onCheckedChange = onKeepScreenAwakeChange
             )
@@ -475,8 +540,8 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             InlineToggleRow(
-                title = "Hide Unsupported Sensors",
-                subtitle = "Hides gauges not supported by the connected ECU unless pinned below",
+                title = stringResource(R.string.settings_hide_unsupported_title),
+                subtitle = stringResource(R.string.settings_hide_unsupported_sub),
                 checked = uiState.hideUnsupportedSensors,
                 onCheckedChange = onHideUnsupportedSensorsChange
             )
@@ -484,7 +549,11 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             Text(
-                text = "VISIBLE GAUGE MANAGER (${GaugeId.entries.size - uiState.hiddenGauges.size}/${GaugeId.entries.size})",
+                text = stringResource(
+                    R.string.settings_visible_gauges_fmt,
+                    GaugeId.entries.size - uiState.hiddenGauges.size,
+                    GaugeId.entries.size
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted
             )
@@ -497,7 +566,14 @@ fun SettingsScreen(
                     FilterChip(
                         selected = visible,
                         onClick = { onToggleGaugeVisibility(gauge) },
-                        label = { Text(gauge.label, style = MaterialTheme.typography.labelMedium) },
+                        label = {
+                            Text(
+                                text = stringResource(gaugeLabelRes(gauge)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         colors = settingsChipColors(),
                         border = settingsChipBorder(visible)
                     )
@@ -507,12 +583,12 @@ fun SettingsScreen(
 
         // 3) Polling & Connection
         SettingsSectionCard(
-            badge = "3 • POLLING & CONNECTION",
-            title = "ELM327 Cadence & Background Keep-Alive",
-            subtitle = "Adaptive Two-Tier keeps RPM & Boost responsive while rotating slow sensors"
+            badge = stringResource(R.string.settings_sec3_badge),
+            title = stringResource(R.string.settings_sec3_title),
+            subtitle = stringResource(R.string.settings_sec3_subtitle)
         ) {
             Text(
-                text = "POLLING MODE",
+                text = stringResource(R.string.settings_polling_mode_header),
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted
             )
@@ -527,7 +603,14 @@ fun SettingsScreen(
                     FilterChip(
                         selected = selected,
                         onClick = { onPollingModeChange(mode) },
-                        label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
+                        label = {
+                            Text(
+                                text = stringResource(pollingModeLabelRes(mode)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         colors = settingsChipColors(),
                         border = settingsChipBorder(selected)
                     )
@@ -537,7 +620,7 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             Text(
-                text = "POLLING INTERVAL",
+                text = stringResource(R.string.settings_polling_interval_header),
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted
             )
@@ -553,7 +636,14 @@ fun SettingsScreen(
                     FilterChip(
                         selected = selected,
                         onClick = { onPollingIntervalChange(preset.intervalMs) },
-                        label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) },
+                        label = {
+                            Text(
+                                text = stringResource(pollingIntervalLabelRes(preset)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         colors = settingsChipColors(),
                         border = settingsChipBorder(selected)
                     )
@@ -563,8 +653,8 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             InlineToggleRow(
-                title = "Keep Connected in Background",
-                subtitle = "Runs a connectedDevice foreground notification so telemetry & CSV logging stay alive behind navigation apps",
+                title = stringResource(R.string.settings_keep_bg_title),
+                subtitle = stringResource(R.string.settings_keep_bg_sub),
                 checked = uiState.keepConnectedInBackground,
                 onCheckedChange = onKeepConnectedInBackgroundChange
             )
@@ -572,8 +662,8 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             InlineToggleRow(
-                title = "Auto-Connect on Startup",
-                subtitle = "Connect once at launch to your saved Bluetooth adapter",
+                title = stringResource(R.string.conn_auto_connect_title),
+                subtitle = stringResource(R.string.settings_auto_connect_sub),
                 checked = uiState.autoConnectOnLaunch,
                 onCheckedChange = onAutoConnectOnLaunchChange
             )
@@ -581,24 +671,34 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             InlineToggleRow(
-                title = "Auto-Reconnect",
-                subtitle = "Exponential backoff (1s, 2s, 4s) on unexpected socket drop",
+                title = stringResource(R.string.conn_auto_reconnect_title),
+                subtitle = stringResource(R.string.settings_auto_reconnect_sub),
                 checked = uiState.autoReconnectEnabled,
                 onCheckedChange = onAutoReconnectChange
             )
         }
 
         // 4) Alarms, Shift Warning & Haptics
+        val shiftDisplay = if (uiState.shiftLightEnabled) {
+            stringResource(R.string.settings_shift_rpm_value_fmt, uiState.shiftRpmThreshold)
+        } else {
+            stringResource(R.string.ot_state_off)
+        }
         SettingsSectionCard(
-            badge = "4 • ALARMS & HAPTICS",
-            title = "Alert Thresholds, Shift Light & Haptics",
-            subtitle = "Coolant ${uiState.thresholds.coolantWarnC}/${uiState.thresholds.coolantCriticalC}°C • " +
-                "Battery ${"%.1f".format(Locale.US, uiState.thresholds.voltageLowWarnV)}–${"%.1f".format(Locale.US, uiState.thresholds.voltageHighWarnV)}V • " +
-                "Shift ${if (uiState.shiftLightEnabled) "${uiState.shiftRpmThreshold} RPM" else "Off"}"
+            badge = stringResource(R.string.settings_sec4_badge),
+            title = stringResource(R.string.settings_sec4_title),
+            subtitle = stringResource(
+                R.string.settings_sec4_subtitle_fmt,
+                uiState.thresholds.coolantWarnC,
+                uiState.thresholds.coolantCriticalC,
+                uiState.thresholds.voltageLowWarnV,
+                uiState.thresholds.voltageHighWarnV,
+                shiftDisplay
+            )
         ) {
             InlineToggleRow(
-                title = "Haptic Alerts",
-                subtitle = "Pulse vibration on new Warning or Critical threshold breach",
+                title = stringResource(R.string.settings_haptics_title),
+                subtitle = stringResource(R.string.settings_haptics_sub),
                 checked = uiState.hapticAlertsEnabled,
                 onCheckedChange = onHapticAlertsChange
             )
@@ -606,14 +706,17 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             InlineToggleRow(
-                title = "RPM Shift / Redline Warning",
-                subtitle = "Highlight RPM gauge border & arc at ${"%,d".format(Locale.US, uiState.shiftRpmThreshold)} RPM",
+                title = stringResource(R.string.settings_shift_light_title),
+                subtitle = stringResource(
+                    R.string.settings_shift_light_sub_fmt,
+                    "%,d".format(Locale.US, uiState.shiftRpmThreshold)
+                ),
                 checked = uiState.shiftLightEnabled,
                 onCheckedChange = onShiftLightEnabledChange
             )
 
             ThresholdRow(
-                label = "Shift RPM Threshold",
+                label = stringResource(R.string.settings_shift_rpm_label),
                 valueText = "%,d".format(Locale.US, uiState.shiftRpmThreshold),
                 onMinus = { onShiftRpmThresholdChange(uiState.shiftRpmThreshold - 100) },
                 onPlus = { onShiftRpmThresholdChange(uiState.shiftRpmThreshold + 100) }
@@ -628,26 +731,31 @@ fun SettingsScreen(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentAmber),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Edit Alert Thresholds", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.settings_edit_thresholds_btn), style = MaterialTheme.typography.labelLarge)
             }
         }
 
-        // 5) Trips, Custom PIDs & ELM327 Console + About v0.7.0
+        // 5) Trips, Custom PIDs & ELM327 Console + About
         SettingsSectionCard(
-            badge = "5 • TRIPS, CUSTOM PIDS & ELM327 CONSOLE",
-            title = "Logging, Diagnostics & Terminal",
-            subtitle = "${uiState.savedTrips.size} saved CSV trip(s) • ${uiState.customPids.size} custom PID(s) • ${uiState.rawLogs.size} console lines"
+            badge = stringResource(R.string.settings_sec5_badge),
+            title = stringResource(R.string.settings_sec5_title),
+            subtitle = stringResource(
+                R.string.settings_sec5_subtitle_fmt,
+                uiState.savedTrips.size,
+                uiState.customPids.size,
+                uiState.rawLogs.size
+            )
         ) {
             InlineToggleRow(
-                title = "Auto-Record CSV on Connect",
-                subtitle = "Automatically start a new CSV trip log after ELM327 handshake",
+                title = stringResource(R.string.settings_auto_csv_title),
+                subtitle = stringResource(R.string.settings_auto_csv_sub),
                 checked = uiState.autoRecordCsvOnConnect,
                 onCheckedChange = onAutoRecordCsvChange
             )
 
             SettingsActionRow(
-                title = "Browse & Analyze Saved Trips",
-                subtitle = "${uiState.savedTrips.size} saved trip(s) • Summary KPIs & replay charts",
+                title = stringResource(R.string.settings_browse_trips_title),
+                subtitle = stringResource(R.string.settings_browse_trips_sub_fmt, uiState.savedTrips.size),
                 icon = AutomotiveIcons.Folder,
                 onClick = onOpenTripsViewer
             )
@@ -657,6 +765,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val latestTrip = uiState.savedTrips.firstOrNull()
+                val shareLatestChooserTitle = stringResource(R.string.share_latest_csv_chooser)
                 OutlinedButton(
                     onClick = {
                         val trip = latestTrip ?: return@OutlinedButton
@@ -667,7 +776,9 @@ fun SettingsScreen(
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "Share Latest Trip CSV"))
+                        context.startActivity(
+                            Intent.createChooser(shareIntent, shareLatestChooserTitle)
+                        )
                     },
                     enabled = latestTrip != null,
                     shape = RoundedCornerShape(10.dp),
@@ -675,9 +786,11 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Share Latest",
+                        text = stringResource(R.string.settings_share_latest_btn),
                         color = if (latestTrip != null) AccentCyan else TextMuted,
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -692,9 +805,11 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Clear Trips",
+                        text = stringResource(R.string.settings_clear_trips_btn),
                         color = if (uiState.savedTrips.isNotEmpty()) AccentCrimson else TextMuted,
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -702,28 +817,32 @@ fun SettingsScreen(
             HorizontalDivider(color = CockpitOutline)
 
             SettingsActionRow(
-                title = "Custom PIDs (JSON)",
-                subtitle = "${uiState.customPids.size} validated definition(s)",
+                title = stringResource(R.string.settings_custom_pids_title),
+                subtitle = stringResource(R.string.settings_custom_pids_sub_fmt, uiState.customPids.size),
                 icon = AutomotiveIcons.Settings,
                 onClick = onOpenCustomPids
             )
 
             SettingsActionRow(
-                title = "ELM327 Raw Terminal",
-                subtitle = "${uiState.rawLogs.size} / ${ElmLogBuffer.DEFAULT_MAX_ENTRIES} TX/RX lines recorded",
+                title = stringResource(R.string.settings_raw_terminal_title),
+                subtitle = stringResource(
+                    R.string.settings_raw_terminal_sub_fmt,
+                    uiState.rawLogs.size,
+                    ElmLogBuffer.DEFAULT_MAX_ENTRIES
+                ),
                 icon = AutomotiveIcons.Terminal,
                 onClick = onOpenRawConsole
             )
 
             SettingsActionRow(
-                title = "Export Session Bundle (.zip)",
-                subtitle = "Latest CSV trip, ELM327 log, DTCs, readiness & freeze frame",
+                title = stringResource(R.string.settings_export_bundle_title),
+                subtitle = stringResource(R.string.settings_export_bundle_sub),
                 icon = AutomotiveIcons.Share,
                 onClick = onExportSessionBundle
             )
         }
 
-        // About v0.7.0 Footer Card
+        // About Footer Card
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = CockpitSurface),
@@ -735,13 +854,13 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("ABOUT", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                Text(stringResource(R.string.settings_about_header), style = MaterialTheme.typography.labelMedium, color = TextMuted)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("OpenTorque", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Text(
                         text = "v$appVersionName",
                         fontFamily = FontFamily.Monospace,
@@ -751,7 +870,7 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "Universal SAE J1979 OBD-II Diagnostics & Telemetry",
+                    text = stringResource(R.string.settings_about_desc),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
@@ -764,7 +883,7 @@ fun SettingsScreen(
                 HorizontalDivider(color = CockpitOutline, modifier = Modifier.padding(vertical = 2.dp))
                 TextButton(onClick = onShowDisclaimer, contentPadding = PaddingValues(0.dp)) {
                     Text(
-                        text = "View Driver Safety Disclaimer",
+                        text = stringResource(R.string.settings_view_disclaimer),
                         style = MaterialTheme.typography.labelLarge,
                         color = AccentAmber
                     )
@@ -807,7 +926,7 @@ fun ThresholdEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Alert Thresholds",
+                        text = stringResource(R.string.thresholds_title),
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary,
                         modifier = Modifier
@@ -816,7 +935,7 @@ fun ThresholdEditorDialog(
                     )
                     TextButton(onClick = { draft = TelemetryThresholds() }) {
                         Text(
-                            text = "Reset Defaults",
+                            text = stringResource(R.string.action_reset_defaults),
                             color = AccentAmber,
                             maxLines = 1,
                             softWrap = false
@@ -825,43 +944,43 @@ fun ThresholdEditorDialog(
                 }
 
                 Text(
-                    text = "Evaluated on canonical SAE values (°C, V, %).",
+                    text = stringResource(R.string.thresholds_subtitle),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
 
                 ThresholdRow(
-                    label = "Coolant Warning",
+                    label = stringResource(R.string.thresholds_coolant_warn),
                     valueText = "${draft.coolantWarnC}°C",
                     onMinus = { draft = draft.copy(coolantWarnC = (draft.coolantWarnC - 2).coerceIn(75, draft.coolantCriticalC - 2)) },
                     onPlus = { draft = draft.copy(coolantWarnC = (draft.coolantWarnC + 2).coerceIn(75, draft.coolantCriticalC - 2)) }
                 )
                 ThresholdRow(
-                    label = "Coolant Critical",
+                    label = stringResource(R.string.thresholds_coolant_crit),
                     valueText = "${draft.coolantCriticalC}°C",
                     onMinus = { draft = draft.copy(coolantCriticalC = (draft.coolantCriticalC - 2).coerceIn(draft.coolantWarnC + 2, 125)) },
                     onPlus = { draft = draft.copy(coolantCriticalC = (draft.coolantCriticalC + 2).coerceIn(draft.coolantWarnC + 2, 125)) }
                 )
                 ThresholdRow(
-                    label = "Battery Low Warn",
+                    label = stringResource(R.string.thresholds_battery_low),
                     valueText = "%.1fV".format(Locale.US, draft.voltageLowWarnV),
                     onMinus = { draft = draft.copy(voltageLowWarnV = (draft.voltageLowWarnV - 0.2).coerceIn(11.8, 13.0)) },
                     onPlus = { draft = draft.copy(voltageLowWarnV = (draft.voltageLowWarnV + 0.2).coerceIn(11.8, 13.0)) }
                 )
                 ThresholdRow(
-                    label = "Battery High Warn",
+                    label = stringResource(R.string.thresholds_battery_high),
                     valueText = "%.1fV".format(Locale.US, draft.voltageHighWarnV),
                     onMinus = { draft = draft.copy(voltageHighWarnV = (draft.voltageHighWarnV - 0.2).coerceIn(14.2, 15.0)) },
                     onPlus = { draft = draft.copy(voltageHighWarnV = (draft.voltageHighWarnV + 0.2).coerceIn(14.2, 15.0)) }
                 )
                 ThresholdRow(
-                    label = "Engine Load Warn",
+                    label = stringResource(R.string.thresholds_load_warn),
                     valueText = "${draft.engineLoadWarnPct.toInt()}%",
                     onMinus = { draft = draft.copy(engineLoadWarnPct = (draft.engineLoadWarnPct - 5.0).coerceIn(50.0, 85.0)) },
                     onPlus = { draft = draft.copy(engineLoadWarnPct = (draft.engineLoadWarnPct + 5.0).coerceIn(50.0, 85.0)) }
                 )
                 ThresholdRow(
-                    label = "Fuel Trim |%| Warn",
+                    label = stringResource(R.string.thresholds_trim_warn),
                     valueText = "±${draft.fuelTrimAbsWarnPct.toInt()}%",
                     onMinus = { draft = draft.copy(fuelTrimAbsWarnPct = (draft.fuelTrimAbsWarnPct - 2.0).coerceIn(4.0, 16.0)) },
                     onPlus = { draft = draft.copy(fuelTrimAbsWarnPct = (draft.fuelTrimAbsWarnPct + 2.0).coerceIn(4.0, 16.0)) }
@@ -879,7 +998,7 @@ fun ThresholdEditorDialog(
                         border = BorderStroke(1.dp, CockpitOutline),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Cancel", color = TextSecondary)
+                        Text(stringResource(R.string.action_cancel), color = TextSecondary, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = {
@@ -893,7 +1012,7 @@ fun ThresholdEditorDialog(
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Save")
+                        Text(stringResource(R.string.action_save), maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1108,7 +1227,12 @@ fun CustomPidsDialog(
     val context = LocalContext.current
     var text by remember { mutableStateOf(initialJson.ifBlank { "[]" }) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var savedCount by remember { mutableStateOf<Int?>(null) }
     var isError by remember { mutableStateOf(false) }
+
+    val sampleLoadedMsg = stringResource(R.string.custom_pids_sample_loaded)
+    val copiedMsg = stringResource(R.string.custom_pids_copied)
+    val invalidJsonMsg = stringResource(R.string.custom_pids_invalid)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1134,7 +1258,7 @@ fun CustomPidsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Custom PIDs (JSON)",
+                        text = stringResource(R.string.settings_custom_pids_title),
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary,
                         modifier = Modifier
@@ -1143,7 +1267,7 @@ fun CustomPidsDialog(
                     )
                     TextButton(onClick = onDismiss) {
                         Text(
-                            text = "Close",
+                            text = stringResource(R.string.action_close),
                             color = AccentCyan,
                             maxLines = 1,
                             softWrap = false
@@ -1152,7 +1276,7 @@ fun CustomPidsDialog(
                 }
 
                 Text(
-                    text = "Safe arithmetic only (A..D, numbers, + - * / and parentheses). Zero code execution.",
+                    text = stringResource(R.string.custom_pids_safe_note),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
@@ -1170,9 +1294,12 @@ fun CustomPidsDialog(
                         .weight(1f)
                 )
 
-                if (feedback != null) {
+                val displayFeedback = savedCount?.let { count ->
+                    stringResource(R.string.custom_pids_saved_fmt, count)
+                } ?: feedback
+                if (displayFeedback != null) {
                     Text(
-                        text = feedback!!,
+                        text = displayFeedback,
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isError) AccentCrimson else AccentEmerald
                     )
@@ -1185,36 +1312,52 @@ fun CustomPidsDialog(
                     OutlinedButton(
                         onClick = {
                             text = SAMPLE_CUSTOM_PID_JSON
-                            feedback = "Loaded sample definition. Tap Validate & Save to store."
+                            savedCount = null
+                            feedback = sampleLoadedMsg
                             isError = false
                         },
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, CockpitOutline)
                     ) {
-                        Text("Sample", color = AccentAmber, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        Text(
+                            text = stringResource(R.string.custom_pids_sample_btn),
+                            color = AccentAmber,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
 
                     OutlinedButton(
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("OpenTorque Custom PIDs", text))
-                            feedback = "JSON copied to clipboard."
+                            savedCount = null
+                            feedback = copiedMsg
                             isError = false
                         },
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, CockpitOutline)
                     ) {
-                        Text("Copy", color = AccentCyan, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        Text(
+                            text = stringResource(R.string.action_copy),
+                            color = AccentCyan,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
 
                     Button(
                         onClick = {
                             val result = onImportJson(text)
                             result.onSuccess { count ->
-                                feedback = "Saved $count validated Custom PID(s)."
+                                savedCount = count
+                                feedback = null
                                 isError = false
                             }.onFailure { err ->
-                                feedback = err.message ?: "Invalid Custom PID JSON."
+                                savedCount = null
+                                feedback = err.message ?: invalidJsonMsg
                                 isError = true
                             }
                         },
@@ -1225,7 +1368,12 @@ fun CustomPidsDialog(
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Validate & Save", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        Text(
+                            text = stringResource(R.string.custom_pids_validate_save_btn),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1279,19 +1427,23 @@ fun RawConsoleDialog(
                             .padding(end = 8.dp)
                     ) {
                         Text(
-                            text = "ELM327 Raw Console",
+                            text = stringResource(R.string.raw_console_title),
                             style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Ring buffer (${logs.size}/${ElmLogBuffer.DEFAULT_MAX_ENTRIES} lines)",
+                            text = stringResource(
+                                R.string.raw_console_ring_fmt,
+                                logs.size,
+                                ElmLogBuffer.DEFAULT_MAX_ENTRIES
+                            ),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
                     }
                     TextButton(onClick = onDismiss) {
                         Text(
-                            text = "Close",
+                            text = stringResource(R.string.action_close),
                             color = AccentCyan,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -1310,7 +1462,7 @@ fun RawConsoleDialog(
                 ) {
                     if (logs.isEmpty()) {
                         Text(
-                            text = "No ELM327 traffic logged yet.\nConnect to Mock ECU, Bluetooth Classic (SPP), or BLE to inspect TX/RX frames.",
+                            text = stringResource(R.string.raw_console_empty),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -1360,7 +1512,7 @@ fun RawConsoleDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (copiedNotice) "Copied" else "Copy",
+                            text = stringResource(if (copiedNotice) R.string.action_copied else R.string.action_copy),
                             color = AccentCyan,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -1368,6 +1520,7 @@ fun RawConsoleDialog(
                         )
                     }
 
+                    val rawExportChooserTitle = stringResource(R.string.raw_console_export_chooser)
                     Button(
                         onClick = {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -1375,7 +1528,9 @@ fun RawConsoleDialog(
                                 putExtra(Intent.EXTRA_SUBJECT, "OpenTorque ELM327 Console Log")
                                 putExtra(Intent.EXTRA_TEXT, onExportText())
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Export ELM327 Log"))
+                            context.startActivity(
+                                Intent.createChooser(shareIntent, rawExportChooserTitle)
+                            )
                         },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -1387,7 +1542,7 @@ fun RawConsoleDialog(
                     ) {
                         Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.action_share), style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -1404,7 +1559,7 @@ fun RawConsoleDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = "Clear",
+                            text = stringResource(R.string.action_clear),
                             color = if (logs.isNotEmpty()) AccentCrimson else TextMuted,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -1415,4 +1570,58 @@ fun RawConsoleDialog(
             }
         }
     }
+}
+
+private fun vehicleTemplateLabelRes(template: VehicleProfileTemplate): Int = when (template) {
+    VehicleProfileTemplate.COMPACT_PETROL -> R.string.settings_template_compact
+    VehicleProfileTemplate.FORCED_INDUCTION -> R.string.settings_template_turbo
+    VehicleProfileTemplate.TURBO_DIESEL -> R.string.settings_template_diesel
+    VehicleProfileTemplate.V6_SUV -> R.string.settings_template_v6
+    VehicleProfileTemplate.CUSTOM -> R.string.settings_template_custom
+}
+
+private fun fuelTypeLabelRes(preset: FuelTypePreset): Int = when (preset) {
+    FuelTypePreset.PETROL -> R.string.settings_fuel_petrol
+    FuelTypePreset.E10 -> R.string.settings_fuel_e10
+    FuelTypePreset.LPG -> R.string.settings_fuel_lpg
+    FuelTypePreset.DIESEL -> R.string.settings_fuel_diesel
+}
+
+private fun pollingModeLabelRes(mode: PollingMode): Int = when (mode) {
+    PollingMode.ADAPTIVE_TWO_TIER -> R.string.settings_polling_adaptive
+    PollingMode.UNIFORM_ALL -> R.string.settings_polling_uniform
+}
+
+private fun pollingIntervalLabelRes(preset: PollingIntervalPreset): Int = when (preset) {
+    PollingIntervalPreset.FAST -> R.string.settings_interval_fast
+    PollingIntervalPreset.BALANCED -> R.string.settings_interval_balanced
+    PollingIntervalPreset.STABLE -> R.string.settings_interval_stable
+}
+
+private fun gaugeLabelRes(gauge: GaugeId): Int = when (gauge) {
+    GaugeId.RPM -> R.string.sensor_engine_speed
+    GaugeId.SPEED -> R.string.sensor_speed
+    GaugeId.BOOST -> R.string.sensor_boost_vacuum
+    GaugeId.COOLANT -> R.string.sensor_coolant_temp
+    GaugeId.MEASURED_AFR -> R.string.sensor_measured_afr
+    GaugeId.INSTANT_ECONOMY -> R.string.sensor_instant_economy
+    GaugeId.AVG_ECONOMY -> R.string.sensor_avg_economy
+    GaugeId.VOLTAGE -> R.string.sensor_battery_voltage
+    GaugeId.TIMING_ADVANCE -> R.string.sensor_timing_advance
+    GaugeId.INTAKE -> R.string.sensor_intake_air_temp
+    GaugeId.WIDEBAND_LAMBDA -> R.string.sensor_wideband_lambda
+    GaugeId.WIDEBAND_VOLTAGE -> R.string.sensor_wideband_voltage
+    GaugeId.O2_B1S1_NARROWBAND -> R.string.sensor_o2_b1s1_short
+    GaugeId.O2_B1S2_VOLTAGE -> R.string.sensor_o2_b1s2_short
+    GaugeId.BAROMETRIC -> R.string.sensor_barometric_pressure
+    GaugeId.THROTTLE -> R.string.sensor_throttle
+    GaugeId.LOAD -> R.string.sensor_engine_load
+    GaugeId.STFT -> R.string.sensor_stft_b1
+    GaugeId.LTFT -> R.string.sensor_ltft_b1
+    GaugeId.MAF -> R.string.sensor_maf_air_flow
+    GaugeId.VE_PCT -> R.string.sensor_volumetric_eff
+    GaugeId.WHEEL_POWER -> R.string.sensor_power_torque
+    GaugeId.TRIP_TIMERS -> R.string.sensor_trip_timers
+    GaugeId.PERFORMANCE_TIMERS -> R.string.sensor_performance_timers
+    GaugeId.CHART -> R.string.sensor_scrolling_chart
 }

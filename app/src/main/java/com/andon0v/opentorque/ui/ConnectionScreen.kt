@@ -49,8 +49,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.annotation.StringRes
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +60,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.transport.BleDeviceInfo
 import com.andon0v.opentorque.transport.BluetoothDeviceInfo
 import com.andon0v.opentorque.transport.UsbBaudRateOption
@@ -80,10 +83,10 @@ import com.andon0v.opentorque.ui.theme.TextMuted
 import com.andon0v.opentorque.ui.theme.TextPrimary
 import com.andon0v.opentorque.ui.theme.TextSecondary
 
-private enum class DeviceFilterMode(val label: String) {
-    ALL("All"),
-    FAVORITES("Favorites ★"),
-    OBD_LIKELY("OBD Likely")
+private enum class DeviceFilterMode(@param:StringRes val labelRes: Int) {
+    ALL(R.string.conn_filter_all),
+    FAVORITES(R.string.conn_filter_favorites),
+    OBD_LIKELY(R.string.conn_filter_obd_likely)
 }
 
 private data class FavoriteAdapterEntry(
@@ -239,13 +242,13 @@ fun ConnectionScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto-Connect on Startup",
+                                text = stringResource(R.string.conn_auto_connect_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
                             val savedText = uiState.savedAdapter?.let {
-                                "Saved: ${it.name} (${it.type})"
-                            } ?: "Connects automatically to last paired adapter"
+                                stringResource(R.string.conn_auto_connect_saved_fmt, it.name, it.type)
+                            } ?: stringResource(R.string.conn_auto_connect_default_sub)
                             Text(
                                 text = savedText,
                                 style = MaterialTheme.typography.labelMedium,
@@ -279,12 +282,12 @@ fun ConnectionScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto-Reconnect",
+                                text = stringResource(R.string.conn_auto_reconnect_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Retries 1s, 2s, 4s after unexpected drop",
+                                text = stringResource(R.string.conn_auto_reconnect_sub),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TextSecondary
                             )
@@ -309,7 +312,7 @@ fun ConnectionScreen(
         if (pinnedFavorites.isNotEmpty()) {
             item {
                 Text(
-                    text = "FAVORITE ADAPTERS",
+                    text = stringResource(R.string.conn_favorite_adapters_header),
                     style = MaterialTheme.typography.labelMedium,
                     color = AccentAmber,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp)
@@ -341,7 +344,7 @@ fun ConnectionScreen(
                     onValueChange = { searchQuery = it },
                     placeholder = {
                         Text(
-                            text = "Filter Bluetooth devices...",
+                            text = stringResource(R.string.conn_search_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextMuted
                         )
@@ -351,7 +354,7 @@ fun ConnectionScreen(
                         if (searchQuery.isNotEmpty()) {
                             TextButton(onClick = { searchQuery = "" }) {
                                 Text(
-                                    text = "Clear",
+                                    text = stringResource(R.string.action_clear),
                                     color = AccentCyan,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
@@ -385,7 +388,12 @@ fun ConnectionScreen(
                             selected = selected,
                             onClick = { filterMode = mode },
                             label = {
-                                Text(mode.label, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = stringResource(mode.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CockpitSurfaceHigh,
@@ -411,7 +419,7 @@ fun ConnectionScreen(
 
         item {
             TransportSectionHeader(
-                title = "SIMULATOR",
+                title = stringResource(R.string.conn_section_simulator),
                 icon = AutomotiveIcons.Simulator,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
@@ -419,8 +427,8 @@ fun ConnectionScreen(
 
         item {
             AdapterOptionCard(
-                title = "Mock ECU (OBD-II Simulator)",
-                subtitle = "Built-in ELM327 • Live SAE J1979 PIDs, Readiness, Freeze Frame & DTCs",
+                title = stringResource(R.string.conn_mock_ecu_title),
+                subtitle = stringResource(R.string.conn_mock_ecu_sub),
                 isSelected = uiState.selectedTarget is AdapterTarget.MockEcu,
                 isConnected = uiState.isConnected && uiState.selectedTarget is AdapterTarget.MockEcu,
                 icon = AutomotiveIcons.Simulator,
@@ -431,7 +439,7 @@ fun ConnectionScreen(
         // Wi-Fi / TCP ELM327 Adapter Section
         item {
             TransportSectionHeader(
-                title = "WI-FI / TCP ADAPTER",
+                title = stringResource(R.string.conn_section_wifi),
                 icon = AutomotiveIcons.Wifi,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp)
             )
@@ -448,7 +456,7 @@ fun ConnectionScreen(
         // USB Serial (OTG) Adapter Section
         item {
             TransportSectionHeader(
-                title = "USB SERIAL (OTG)",
+                title = stringResource(R.string.conn_section_usb),
                 icon = AutomotiveIcons.Usb,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp)
             )
@@ -474,7 +482,7 @@ fun ConnectionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 TransportSectionHeader(
-                    title = "BLE 4.0 ADAPTERS",
+                    title = stringResource(R.string.conn_section_ble),
                     icon = AutomotiveIcons.Bluetooth,
                     modifier = Modifier
                         .weight(1f)
@@ -493,7 +501,7 @@ fun ConnectionScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Stop Scan",
+                            text = stringResource(R.string.conn_ble_stop_scan),
                             style = MaterialTheme.typography.labelLarge,
                             color = AccentAmber,
                             maxLines = 1,
@@ -508,7 +516,7 @@ fun ConnectionScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Scan BLE",
+                            text = stringResource(R.string.conn_ble_scan),
                             style = MaterialTheme.typography.labelLarge,
                             color = AccentCyan,
                             maxLines = 1,
@@ -526,14 +534,14 @@ fun ConnectionScreen(
         if (uiState.bleDevices.isEmpty()) {
             item {
                 BluetoothNoticeCard(
-                    title = if (uiState.isBleScanning) "Scanning for BLE 4.0 Adapters…" else "No BLE Adapters Scanned",
-                    description = if (uiState.isBleScanning) {
-                        "Listening for nearby ELM327 BLE dongles (FFF0, FFE0/FFE1, 18F0, Nordic UART)…"
-                    } else {
-                        "Tap Scan BLE to discover BLE 4.0 OBD-II adapters such as Vgate iCar Pro BLE or vLinker."
-                    },
+                    title = stringResource(
+                        if (uiState.isBleScanning) R.string.conn_ble_scanning_title else R.string.conn_ble_empty_title
+                    ),
+                    description = stringResource(
+                        if (uiState.isBleScanning) R.string.conn_ble_scanning_desc else R.string.conn_ble_empty_desc
+                    ),
                     actionLabel = if (!uiState.isBleScanning && uiState.bluetoothState == BluetoothListState.LOADED) {
-                        "Scan BLE"
+                        stringResource(R.string.conn_ble_scan)
                     } else null,
                     onActionClick = onToggleBleScan
                 )
@@ -541,8 +549,8 @@ fun ConnectionScreen(
         } else if (filteredBleDevices.isEmpty()) {
             item {
                 BluetoothNoticeCard(
-                    title = "No Matching BLE Devices",
-                    description = "Adjust the search box or filter chip above to view all ${uiState.bleDevices.size} scanned BLE device(s)."
+                    title = stringResource(R.string.conn_ble_no_match_title),
+                    description = stringResource(R.string.conn_ble_no_match_desc_fmt, uiState.bleDevices.size)
                 )
             }
         } else {
@@ -574,7 +582,7 @@ fun ConnectionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 TransportSectionHeader(
-                    title = "PAIRED BLUETOOTH CLASSIC (SPP)",
+                    title = stringResource(R.string.conn_section_spp),
                     icon = AutomotiveIcons.Bluetooth,
                     modifier = Modifier
                         .weight(1f)
@@ -593,7 +601,7 @@ fun ConnectionScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Refresh",
+                        text = stringResource(R.string.action_refresh),
                         style = MaterialTheme.typography.labelLarge,
                         color = AccentCyan,
                         maxLines = 1,
@@ -606,18 +614,18 @@ fun ConnectionScreen(
         when (uiState.bluetoothState) {
             BluetoothListState.NOT_LOADED -> item {
                 BluetoothNoticeCard(
-                    title = "Load Bluetooth Adapters",
-                    description = "Grant Bluetooth permissions to list paired ELM327 Classic adapters or scan BLE 4.0 dongles.",
-                    actionLabel = "Grant Permissions & Load",
+                    title = stringResource(R.string.conn_bt_not_loaded_title),
+                    description = stringResource(R.string.conn_bt_not_loaded_desc),
+                    actionLabel = stringResource(R.string.conn_bt_grant_and_load),
                     onActionClick = onRequestPermissions
                 )
             }
 
             BluetoothListState.PERMISSION_DENIED -> item {
                 BluetoothNoticeCard(
-                    title = "Bluetooth Permission Required",
-                    description = "Android 12+ requires Nearby Devices permission (BLUETOOTH_CONNECT & BLUETOOTH_SCAN) to access OBD-II adapters.",
-                    actionLabel = "Grant Permissions",
+                    title = stringResource(R.string.conn_bt_perm_denied_title),
+                    description = stringResource(R.string.conn_bt_perm_denied_desc),
+                    actionLabel = stringResource(R.string.conn_bt_grant_btn),
                     onActionClick = onRequestPermissions,
                     isWarning = true
                 )
@@ -625,16 +633,16 @@ fun ConnectionScreen(
 
             BluetoothListState.BLUETOOTH_UNAVAILABLE -> item {
                 BluetoothNoticeCard(
-                    title = "Bluetooth Unavailable",
-                    description = "This device or emulator does not have Bluetooth hardware. You can continue testing with the Mock ECU simulator."
+                    title = stringResource(R.string.conn_bt_unavailable_title),
+                    description = stringResource(R.string.conn_bt_unavailable_desc)
                 )
             }
 
             BluetoothListState.BLUETOOTH_DISABLED -> item {
                 BluetoothNoticeCard(
-                    title = "Bluetooth Is Turned Off",
-                    description = "Turn on Bluetooth to view paired Classic adapters or scan for BLE 4.0 OBD-II dongles.",
-                    actionLabel = "Turn On Bluetooth",
+                    title = stringResource(R.string.conn_bt_disabled_title),
+                    description = stringResource(R.string.conn_bt_disabled_desc),
+                    actionLabel = stringResource(R.string.conn_bt_turn_on),
                     onActionClick = onEnableBluetooth,
                     isWarning = true
                 )
@@ -644,17 +652,17 @@ fun ConnectionScreen(
                 if (uiState.pairedDevices.isEmpty()) {
                     item {
                         BluetoothNoticeCard(
-                            title = "No Paired Classic Devices Found",
-                            description = "Tap Pair New ELM327 below to open Android Bluetooth settings. The list refreshes automatically when you return.",
-                            actionLabel = "Pair New ELM327",
+                            title = stringResource(R.string.conn_bt_no_paired_title),
+                            description = stringResource(R.string.conn_bt_no_paired_desc),
+                            actionLabel = stringResource(R.string.conn_bt_pair_new_btn),
                             onActionClick = onPairNewAdapter
                         )
                     }
                 } else if (filteredPairedDevices.isEmpty()) {
                     item {
                         BluetoothNoticeCard(
-                            title = "No Matching Paired Devices",
-                            description = "No paired adapters match the current search/filter (${uiState.pairedDevices.size} total paired)."
+                            title = stringResource(R.string.conn_bt_no_match_title),
+                            description = stringResource(R.string.conn_bt_no_match_desc_fmt, uiState.pairedDevices.size)
                         )
                     }
                 } else {
@@ -712,21 +720,28 @@ fun ReconnectStatusPill(
                 strokeWidth = 2.dp,
                 color = AccentAmber
             )
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
                 Text(
-                    text = "Reconnecting ($attempt/$maxAttempts)…",
+                    text = stringResource(R.string.status_reconnecting_fmt, attempt, maxAttempts),
                     style = MaterialTheme.typography.labelLarge,
                     color = AccentAmber
                 )
                 Text(
-                    text = "Next attempt in ${(delayMs / 1000L).coerceAtLeast(1L)}s",
+                    text = stringResource(
+                        R.string.conn_reconnect_next_fmt,
+                        (delayMs / 1000L).coerceAtLeast(1L)
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
             }
             TextButton(onClick = onCancel) {
                 Text(
-                    text = "Cancel",
+                    text = stringResource(R.string.action_cancel),
                     color = TextPrimary,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
@@ -762,13 +777,13 @@ private fun PairNewAdapterCard(onPairClick: () -> Unit) {
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Pair a New Classic ELM327",
+                    text = stringResource(R.string.conn_pair_card_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary
                 )
             }
             Text(
-                text = "Common PIN: 1234 or 0000. For BLE 4.0 dongles, use Scan BLE above without pairing in system settings. Paired devices refresh automatically on return.",
+                text = stringResource(R.string.conn_pair_card_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -779,7 +794,7 @@ private fun PairNewAdapterCard(onPairClick: () -> Unit) {
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentCyan),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Pair New ELM327", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.conn_bt_pair_new_btn), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -791,10 +806,10 @@ private fun ActiveConnectionCard(
     onToggleConnection: () -> Unit
 ) {
     val (dotColor, containerColor, stateLabel) = when (uiState.connectionState) {
-        ConnectionState.CONNECTED -> Triple(AccentEmerald, AccentEmeraldDim, "Connected")
-        ConnectionState.CONNECTING -> Triple(AccentAmber, CockpitSurfaceHigh, "Initializing ELM327…")
-        ConnectionState.ERROR -> Triple(AccentCrimson, AccentCrimsonDim, "Connection Failed")
-        ConnectionState.DISCONNECTED -> Triple(TextMuted, CockpitSurfaceHigh, "Disconnected")
+        ConnectionState.CONNECTED -> Triple(AccentEmerald, AccentEmeraldDim, stringResource(R.string.state_connected))
+        ConnectionState.CONNECTING -> Triple(AccentAmber, CockpitSurfaceHigh, stringResource(R.string.dashboard_initializing_elm))
+        ConnectionState.ERROR -> Triple(AccentCrimson, AccentCrimsonDim, stringResource(R.string.conn_state_failed))
+        ConnectionState.DISCONNECTED -> Triple(TextMuted, CockpitSurfaceHigh, stringResource(R.string.state_disconnected))
     }
 
     Card(
@@ -817,7 +832,11 @@ private fun ActiveConnectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text(
                         text = uiState.activeTargetName,
                         style = MaterialTheme.typography.titleMedium,
@@ -829,7 +848,7 @@ private fun ActiveConnectionCard(
                     val address = uiState.activeTargetAddress
                     Text(
                         text = when {
-                            address == null -> uiState.adapterInfo ?: "Simulated ELM327 v1.5"
+                            address == null -> uiState.adapterInfo ?: stringResource(R.string.conn_simulated_elm)
                             uiState.adapterInfo != null -> "${uiState.adapterInfo} • $address"
                             else -> address
                         },
@@ -857,7 +876,9 @@ private fun ActiveConnectionCard(
                     Text(
                         text = stateLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (uiState.connectionState == ConnectionState.DISCONNECTED) TextSecondary else dotColor
+                        color = if (uiState.connectionState == ConnectionState.DISCONNECTED) TextSecondary else dotColor,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -872,13 +893,13 @@ private fun ActiveConnectionCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "0100/0120 PIDs: ${uiState.supportedPids.size}",
+                        text = stringResource(R.string.conn_pids_count_fmt, uiState.supportedPids.size),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium,
                         color = AccentEmerald
                     )
                     Text(
-                        text = "ATZ → ATSP0 Ready",
+                        text = stringResource(R.string.conn_atz_ready),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium,
                         color = AccentCyan
@@ -906,10 +927,10 @@ private fun ActiveConnectionCard(
                         color = AccentAmber
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Initializing ELM327…", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dashboard_initializing_elm), style = MaterialTheme.typography.labelLarge)
                 } else {
                     Text(
-                        text = if (uiState.isConnected) "Disconnect" else "Connect",
+                        text = stringResource(if (uiState.isConnected) R.string.action_disconnect else R.string.action_connect),
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -1219,12 +1240,12 @@ private fun WifiTcpAdapterCard(
                     }
                     Column {
                         Text(
-                            text = "Wi-Fi / TCP ELM327",
+                            text = stringResource(R.string.conn_wifi_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Direct TCP socket • No Bluetooth required",
+                            text = stringResource(R.string.conn_wifi_sub),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -1239,7 +1260,7 @@ private fun WifiTcpAdapterCard(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = if (isConnected) "CONNECTED" else "SELECTED",
+                            text = stringResource(if (isConnected) R.string.state_connected_caps else R.string.state_selected),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isConnected) AccentEmerald else AccentCyan,
@@ -1298,7 +1319,7 @@ private fun WifiTcpAdapterCard(
                 OutlinedTextField(
                     value = hostInput,
                     onValueChange = { hostInput = it },
-                    label = { Text("Host / IP", style = MaterialTheme.typography.labelMedium) },
+                    label = { Text(stringResource(R.string.conn_wifi_host_label), style = MaterialTheme.typography.labelMedium) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1320,7 +1341,7 @@ private fun WifiTcpAdapterCard(
                     onValueChange = { next ->
                         portInput = next.filter { it.isDigit() }.take(5)
                     },
-                    label = { Text("Port", style = MaterialTheme.typography.labelMedium) },
+                    label = { Text(stringResource(R.string.conn_wifi_port_label), style = MaterialTheme.typography.labelMedium) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(12.dp),
@@ -1354,7 +1375,7 @@ private fun WifiTcpAdapterCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Select",
+                        text = stringResource(R.string.action_select),
                         color = if (isValid) AccentCyan else TextMuted,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
@@ -1378,7 +1399,7 @@ private fun WifiTcpAdapterCard(
                     modifier = Modifier.weight(1.4f)
                 ) {
                     Text(
-                        text = if (isConnected) "Connected" else "Connect Wi-Fi",
+                        text = stringResource(if (isConnected) R.string.state_connected else R.string.conn_wifi_connect_btn),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         softWrap = false
@@ -1446,12 +1467,12 @@ private fun UsbSerialAdapterCard(
                     }
                     Column {
                         Text(
-                            text = "USB Serial (OTG)",
+                            text = stringResource(R.string.conn_usb_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary
                         )
                         Text(
-                            text = "FTDI, CP210x, CH340, PL2303 & CDC/ACM",
+                            text = stringResource(R.string.conn_usb_sub),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -1470,7 +1491,7 @@ private fun UsbSerialAdapterCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Refresh USB",
+                        text = stringResource(R.string.conn_usb_refresh),
                         style = MaterialTheme.typography.labelMedium,
                         color = AccentCyan,
                         maxLines = 1,
@@ -1482,7 +1503,7 @@ private fun UsbSerialAdapterCard(
             // Selectable baud rate chips
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "BAUD RATE (8N1 • DTR/RTS)",
+                    text = stringResource(R.string.conn_usb_baud_header),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextMuted
                 )
@@ -1494,12 +1515,17 @@ private fun UsbSerialAdapterCard(
                 ) {
                     UsbBaudRateOption.entries.forEach { option ->
                         val selected = uiState.usbBaudRateOption == option
+                        val optionText = if (option == UsbBaudRateOption.AUTO) {
+                            stringResource(R.string.conn_usb_baud_auto)
+                        } else {
+                            option.label
+                        }
                         FilterChip(
                             selected = selected,
                             onClick = { onSelectBaudRate(option) },
                             label = {
                                 Text(
-                                    text = option.label,
+                                    text = optionText,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     softWrap = false
@@ -1526,13 +1552,13 @@ private fun UsbSerialAdapterCard(
 
             if (!uiState.isUsbHostSupported) {
                 Text(
-                    text = "USB Host (OTG) is not supported on this device.",
+                    text = stringResource(R.string.conn_usb_unsupported),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
             } else if (uiState.usbDevices.isEmpty()) {
                 Text(
-                    text = "No USB OTG serial cables detected. Connect an ELM327 USB cable via OTG adapter and tap Refresh USB.",
+                    text = stringResource(R.string.conn_usb_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -1578,8 +1604,11 @@ private fun UsbSerialAdapterCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${dev.vidPidHex} • ${dev.driverName}" +
-                                            if (dev.hasPermission) " • Ready" else " • Needs USB permission",
+                                        text = stringResource(
+                                            if (dev.hasPermission) R.string.conn_usb_dev_ready_fmt else R.string.conn_usb_dev_needs_perm_fmt,
+                                            dev.vidPidHex,
+                                            dev.driverName
+                                        ),
                                         fontFamily = FontFamily.Monospace,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (dev.hasPermission) AccentEmerald else TextSecondary,
@@ -1600,7 +1629,7 @@ private fun UsbSerialAdapterCard(
                                     modifier = Modifier.height(34.dp)
                                 ) {
                                     Text(
-                                        text = if (isRowConnected) "Live" else "Connect",
+                                        text = stringResource(if (isRowConnected) R.string.state_live else R.string.action_connect),
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         softWrap = false

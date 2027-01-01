@@ -56,13 +56,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.obd.DerivedTelemetryCalculator
 import com.andon0v.opentorque.obd.DisplayUnits
@@ -89,12 +92,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class ReplayChartMetric(val label: String) {
-    SPEED("Speed"),
-    RPM("RPM"),
-    COOLANT("Coolant"),
-    BOOST("Boost / Vacuum"),
-    AFR("Measured AFR")
+private enum class ReplayChartMetric(@param:StringRes val labelRes: Int) {
+    SPEED(R.string.sensor_speed),
+    RPM(R.string.sensor_rpm_short),
+    COOLANT(R.string.sensor_coolant),
+    BOOST(R.string.sensor_boost_vacuum),
+    AFR(R.string.sensor_measured_afr)
 }
 
 /**
@@ -173,16 +176,20 @@ fun TripViewerDialog(
                                 .weight(1f)
                                 .padding(end = 8.dp)
                         ) {
-                            Text("Saved Trips", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             Text(
-                                text = "${trips.size} recorded trip(s) • Tap any trip to inspect replay chart",
+                                text = stringResource(R.string.trips_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.trips_subtitle_fmt, trips.size),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TextSecondary
                             )
                         }
                         TextButton(onClick = onDismiss) {
                             Text(
-                                text = "Close",
+                                text = stringResource(R.string.action_close),
                                 color = AccentCyan,
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
@@ -199,7 +206,7 @@ fun TripViewerDialog(
                             border = BorderStroke(1.dp, CockpitOutline)
                         ) {
                             Text(
-                                text = "No trip logs recorded yet. Connect to an ECU and tap Record on the Dashboard.",
+                                text = stringResource(R.string.trips_empty),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary,
                                 modifier = Modifier.padding(16.dp)
@@ -269,7 +276,7 @@ fun TripViewerDialog(
                                         ) {
                                             Icon(
                                                 imageVector = AutomotiveIcons.Share,
-                                                contentDescription = "Share CSV",
+                                                contentDescription = stringResource(R.string.trips_share_csv),
                                                 tint = AccentCyan,
                                                 modifier = Modifier.size(19.dp)
                                             )
@@ -278,7 +285,7 @@ fun TripViewerDialog(
                                         IconButton(onClick = { onDeleteTrip(trip) }) {
                                             Icon(
                                                 imageVector = AutomotiveIcons.Clear,
-                                                contentDescription = "Delete Trip",
+                                                contentDescription = stringResource(R.string.trips_delete_trip),
                                                 tint = AccentCrimson,
                                                 modifier = Modifier.size(19.dp)
                                             )
@@ -334,7 +341,7 @@ private fun TripDetailContent(
         ) {
             TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text(
-                    text = "← All Trips",
+                    text = stringResource(R.string.trips_back_all),
                     color = AccentCyan,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
@@ -394,23 +401,23 @@ private fun TripDetailContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "TRIP SUMMARY • ${summary.sampleCount} SAMPLES",
+                            text = stringResource(R.string.trips_summary_header_fmt, summary.sampleCount),
                             style = MaterialTheme.typography.labelMedium,
                             color = AccentCyan
                         )
                         Row(modifier = Modifier.fillMaxWidth()) {
                             TripStatCell(
-                                label = "Duration",
+                                label = stringResource(R.string.trips_stat_duration),
                                 value = DerivedTelemetryCalculator.formatTimerMmSs(summary.durationMs),
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Distance",
+                                label = stringResource(R.string.trips_stat_distance),
                                 value = distanceText,
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Avg Econ",
+                                label = stringResource(R.string.trips_stat_avg_econ),
                                 value = if (avgEconText == "—") "—" else "$avgEconText ${displayUnits.fuelEconomy.symbol}",
                                 modifier = Modifier.weight(1f)
                             )
@@ -418,19 +425,19 @@ private fun TripDetailContent(
                         HorizontalDivider(color = CockpitOutline)
                         Row(modifier = Modifier.fillMaxWidth()) {
                             TripStatCell(
-                                label = "Moving",
+                                label = stringResource(R.string.trips_stat_moving),
                                 value = DerivedTelemetryCalculator.formatTimerMmSs(summary.movingTimeMs),
                                 accent = AccentEmerald,
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Stationary",
+                                label = stringResource(R.string.trips_stat_stationary),
                                 value = DerivedTelemetryCalculator.formatTimerMmSs(summary.stationaryTimeMs),
                                 accent = AccentAmber,
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Avg Speed",
+                                label = stringResource(R.string.trips_stat_avg_speed),
                                 value = "${"%.0f".format(Locale.US, avgSpeedVal)} ${displayUnits.speed.symbol}",
                                 modifier = Modifier.weight(1f)
                             )
@@ -438,17 +445,17 @@ private fun TripDetailContent(
                         HorizontalDivider(color = CockpitOutline)
                         Row(modifier = Modifier.fillMaxWidth()) {
                             TripStatCell(
-                                label = "Max Speed",
+                                label = stringResource(R.string.trips_stat_max_speed),
                                 value = maxSpeedVal?.let { "$it ${displayUnits.speed.symbol}" } ?: "—",
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Max RPM",
+                                label = stringResource(R.string.trips_stat_max_rpm),
                                 value = summary.maxRpm?.roundToInt()?.let { "%,d".format(Locale.US, it) } ?: "—",
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Max Coolant",
+                                label = stringResource(R.string.trips_stat_max_coolant),
                                 value = maxCoolantVal?.let { "$it ${displayUnits.temp.symbol}" } ?: "—",
                                 modifier = Modifier.weight(1f)
                             )
@@ -456,17 +463,17 @@ private fun TripDetailContent(
                         HorizontalDivider(color = CockpitOutline)
                         Row(modifier = Modifier.fillMaxWidth()) {
                             TripStatCell(
-                                label = "Max Boost",
+                                label = stringResource(R.string.trips_stat_max_boost),
                                 value = if (maxBoostText == "—") "—" else "$maxBoostText ${displayUnits.pressure.symbol}",
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Min Vacuum",
+                                label = stringResource(R.string.trips_stat_min_vacuum),
                                 value = if (minVacText == "—") "—" else "$minVacText ${displayUnits.pressure.symbol}",
                                 modifier = Modifier.weight(1f)
                             )
                             TripStatCell(
-                                label = "Min Battery",
+                                label = stringResource(R.string.trips_stat_min_battery),
                                 value = summary.minBatteryVoltageV?.let { "${"%.1f".format(Locale.US, it)} V" } ?: "—",
                                 modifier = Modifier.weight(1f)
                             )
@@ -518,7 +525,7 @@ private fun TripDetailContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "REPLAY CHART (${replaySeries.size} POINTS)",
+                            text = stringResource(R.string.trips_replay_header_fmt, replaySeries.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -534,7 +541,14 @@ private fun TripDetailContent(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { selectedMetric = metric },
-                                    label = { Text(metric.label, style = MaterialTheme.typography.labelMedium) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(metric.labelRes),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = AccentCyanDim,
                                         selectedLabelColor = AccentCyan,
@@ -559,13 +573,21 @@ private fun TripDetailContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Min: ${formatReplayVal(minV, selectedMetric, displayUnits.pressure)} $unitLabel",
+                                    text = stringResource(
+                                        R.string.trips_replay_min_fmt,
+                                        formatReplayVal(minV, selectedMetric, displayUnits.pressure),
+                                        unitLabel
+                                    ),
                                     fontFamily = FontFamily.Monospace,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextSecondary
                                 )
                                 Text(
-                                    text = "Max: ${formatReplayVal(maxV, selectedMetric, displayUnits.pressure)} $unitLabel",
+                                    text = stringResource(
+                                        R.string.trips_replay_max_fmt,
+                                        formatReplayVal(maxV, selectedMetric, displayUnits.pressure),
+                                        unitLabel
+                                    ),
                                     fontFamily = FontFamily.Monospace,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = chartAccent
@@ -584,7 +606,10 @@ private fun TripDetailContent(
                         ) {
                             if (replaySeries.size < 2) {
                                 Text(
-                                    text = "No ${selectedMetric.label} samples recorded in this CSV.",
+                                    text = stringResource(
+                                        R.string.trips_replay_empty_fmt,
+                                        stringResource(selectedMetric.labelRes)
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextMuted
                                 )
@@ -617,7 +642,12 @@ private fun TripDetailContent(
             ) {
                 Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Share CSV", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                Text(
+                    text = stringResource(R.string.trips_share_csv),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
             OutlinedButton(
@@ -629,7 +659,12 @@ private fun TripDetailContent(
             ) {
                 Icon(imageVector = AutomotiveIcons.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Delete Trip", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                Text(
+                    text = stringResource(R.string.trips_delete_trip),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
@@ -731,7 +766,7 @@ private fun shareTripCsv(
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, "Export Trip CSV"))
+    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.trips_export_chooser)))
 }
 
 private fun formatDistance(distanceKm: Double, speedUnit: SpeedUnit): String {

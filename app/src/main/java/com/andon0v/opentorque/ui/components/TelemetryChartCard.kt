@@ -37,9 +37,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.obd.AlertLevel
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.PressureUnit
@@ -170,13 +172,16 @@ fun TelemetryChartCard(
                         .padding(end = 8.dp)
                 ) {
                     Text(
-                        text = "LIVE TELEMETRY CHART",
+                        text = stringResource(R.string.chart_header),
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (isPaused) "Paused • ${series.size} samples" else "Scrolling • ${series.size} samples",
+                        text = stringResource(
+                            if (isPaused) R.string.chart_paused_samples_fmt else R.string.chart_scrolling_samples_fmt,
+                            series.size
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isPaused) AccentAmber else TextMuted
                     )
@@ -193,7 +198,7 @@ fun TelemetryChartCard(
                     modifier = Modifier.height(32.dp)
                 ) {
                     Text(
-                        text = if (isPaused) "Resume" else "Pause",
+                        text = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isPaused) AccentAmber else AccentCyan,
                         maxLines = 1,
@@ -221,8 +226,10 @@ fun TelemetryChartCard(
                         onClick = { selectedMetric = metric },
                         label = {
                             Text(
-                                text = metric.label,
-                                style = MaterialTheme.typography.labelMedium
+                                text = stringResource(chartMetricLabelRes(metric)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -247,17 +254,17 @@ fun TelemetryChartCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 ChartStat(
-                    label = "CURRENT",
+                    label = stringResource(R.string.chart_stat_current),
                     value = currentVal?.let { "${formatVal(it)} $unitLabel" } ?: "—",
                     color = accentColor
                 )
                 ChartStat(
-                    label = "MIN",
+                    label = stringResource(R.string.chart_stat_min),
                     value = minVal?.let { "${formatVal(it)} $unitLabel" } ?: "—",
                     color = TextSecondary
                 )
                 ChartStat(
-                    label = "MAX",
+                    label = stringResource(R.string.chart_stat_max),
                     value = maxVal?.let { "${formatVal(it)} $unitLabel" } ?: "—",
                     color = TextPrimary,
                     alignment = Alignment.End
@@ -276,7 +283,10 @@ fun TelemetryChartCard(
             ) {
                 if (series.size < 2) {
                     Text(
-                        text = "Connect to stream ${selectedMetric.label} chart…",
+                        text = stringResource(
+                            R.string.chart_empty_prompt_fmt,
+                            stringResource(chartMetricLabelRes(selectedMetric))
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = TextMuted
                     )
@@ -377,6 +387,17 @@ private fun TelemetryLineCanvas(
             center = Offset(lastX, lastY)
         )
     }
+}
+
+private fun chartMetricLabelRes(metric: ChartMetric): Int = when (metric) {
+    ChartMetric.RPM -> R.string.sensor_rpm_short
+    ChartMetric.BOOST -> R.string.sensor_boost_vacuum
+    ChartMetric.AFR -> R.string.sensor_afr
+    ChartMetric.SPEED -> R.string.sensor_speed
+    ChartMetric.COOLANT -> R.string.sensor_coolant
+    ChartMetric.THROTTLE -> R.string.sensor_throttle
+    ChartMetric.VOLTAGE -> R.string.sensor_voltage
+    ChartMetric.LOAD -> R.string.sensor_load
 }
 
 @Composable

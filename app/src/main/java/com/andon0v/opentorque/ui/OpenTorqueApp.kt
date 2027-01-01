@@ -53,12 +53,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.logging.TripFileInfo
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.PollingMode
@@ -81,11 +84,14 @@ import com.andon0v.opentorque.ui.theme.TextMuted
 import com.andon0v.opentorque.ui.theme.TextPrimary
 import com.andon0v.opentorque.ui.theme.TextSecondary
 
-private enum class AppTab(val label: String) {
-    DASHBOARD("Dashboard"),
-    FAULTS("Fault Codes"),
-    CONNECTION("Connection"),
-    SETTINGS("Settings")
+private enum class AppTab(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val railLabelRes: Int
+) {
+    DASHBOARD(R.string.nav_dashboard, R.string.nav_rail_dashboard),
+    FAULTS(R.string.nav_fault_codes, R.string.nav_rail_faults),
+    CONNECTION(R.string.nav_connection, R.string.nav_rail_connection),
+    SETTINGS(R.string.nav_settings, R.string.nav_rail_settings)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -220,14 +226,16 @@ fun OpenTorqueApp(
             containerColor = CockpitSurface,
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
-            title = { Text("Exit OpenTorque?") },
+            title = { Text(stringResource(R.string.exit_dialog_title)) },
             text = {
                 Text(
-                    text = if (uiState.isConnected || uiState.isRecordingTrip) {
-                        "Active CSV trip logging will be flushed, the background telemetry service will stop, and the Bluetooth ELM327 socket will be cleanly disconnected before closing."
-                    } else {
-                        "Close OpenTorque now?"
-                    }
+                    text = stringResource(
+                        if (uiState.isConnected || uiState.isRecordingTrip) {
+                            R.string.exit_dialog_body_active
+                        } else {
+                            R.string.exit_dialog_body_idle
+                        }
+                    )
                 )
             },
             confirmButton = {
@@ -242,12 +250,29 @@ fun OpenTorqueApp(
                         contentColor = TextPrimary
                     )
                 ) {
-                    Text("Disconnect & Exit", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = stringResource(
+                            if (uiState.isConnected || uiState.isRecordingTrip) {
+                                R.string.action_disconnect_and_exit
+                            } else {
+                                R.string.action_exit
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showExitConfirmDialog = false }) {
-                    Text("Stay", color = AccentCyan, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = stringResource(R.string.action_stay),
+                        color = AccentCyan,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         )
@@ -318,7 +343,7 @@ fun OpenTorqueApp(
                     title = {
                         Column {
                             Text(
-                                text = "OpenTorque",
+                                text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
@@ -335,11 +360,25 @@ fun OpenTorqueApp(
                                 )
                                 Text(
                                     text = when {
-                                        uiState.isReconnecting -> "Reconnecting (${uiState.reconnectAttempt}/${uiState.reconnectMaxAttempts})…"
-                                        uiState.connectionState == ConnectionState.CONNECTED -> "Connected • ${uiState.activeTargetName}"
-                                        uiState.connectionState == ConnectionState.CONNECTING -> "Connecting…"
-                                        uiState.connectionState == ConnectionState.ERROR -> "Error"
-                                        else -> "Disconnected • ${uiState.activeTargetName}"
+                                        uiState.isReconnecting -> stringResource(
+                                            R.string.status_reconnecting_fmt,
+                                            uiState.reconnectAttempt,
+                                            uiState.reconnectMaxAttempts
+                                        )
+                                        uiState.connectionState == ConnectionState.CONNECTED -> stringResource(
+                                            R.string.status_connected_target_fmt,
+                                            uiState.activeTargetName
+                                        )
+                                        uiState.connectionState == ConnectionState.CONNECTING -> stringResource(
+                                            R.string.state_connecting
+                                        )
+                                        uiState.connectionState == ConnectionState.ERROR -> stringResource(
+                                            R.string.state_error
+                                        )
+                                        else -> stringResource(
+                                            R.string.status_disconnected_target_fmt,
+                                            uiState.activeTargetName
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextSecondary,
@@ -367,12 +406,16 @@ fun OpenTorqueApp(
                                 .height(36.dp)
                         ) {
                             Text(
-                                text = when {
-                                    uiState.isBusyConnecting -> "…"
-                                    uiState.isConnected -> "Disconnect"
-                                    else -> "Connect"
-                                },
-                                style = MaterialTheme.typography.labelLarge
+                                text = stringResource(
+                                    when {
+                                        uiState.isBusyConnecting -> R.string.state_busy_ellipsis
+                                        uiState.isConnected -> R.string.action_disconnect
+                                        else -> R.string.action_connect
+                                    }
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -396,8 +439,21 @@ fun OpenTorqueApp(
                         NavigationBarItem(
                             selected = selectedTab == AppTab.DASHBOARD,
                             onClick = { selectedTab = AppTab.DASHBOARD },
-                            icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
-                            label = { Text(AppTab.DASHBOARD.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            icon = {
+                                Icon(
+                                    AutomotiveIcons.Dashboard,
+                                    stringResource(AppTab.DASHBOARD.labelRes),
+                                    Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    stringResource(AppTab.DASHBOARD.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = navColors
                         )
 
@@ -405,23 +461,56 @@ fun OpenTorqueApp(
                             selected = selectedTab == AppTab.FAULTS,
                             onClick = { selectedTab = AppTab.FAULTS },
                             icon = { FaultsTabIcon(dtcCount = uiState.dtcs.size) },
-                            label = { Text(AppTab.FAULTS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            label = {
+                                Text(
+                                    stringResource(AppTab.FAULTS.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = navColors
                         )
 
                         NavigationBarItem(
                             selected = selectedTab == AppTab.CONNECTION,
                             onClick = { selectedTab = AppTab.CONNECTION },
-                            icon = { Icon(AutomotiveIcons.ConnectionHub, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
-                            label = { Text(AppTab.CONNECTION.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            icon = {
+                                Icon(
+                                    AutomotiveIcons.ConnectionHub,
+                                    stringResource(AppTab.CONNECTION.labelRes),
+                                    Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    stringResource(AppTab.CONNECTION.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = navColors
                         )
 
                         NavigationBarItem(
                             selected = selectedTab == AppTab.SETTINGS,
                             onClick = { selectedTab = AppTab.SETTINGS },
-                            icon = { Icon(AutomotiveIcons.Settings, AppTab.SETTINGS.label, Modifier.size(22.dp)) },
-                            label = { Text(AppTab.SETTINGS.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            icon = {
+                                Icon(
+                                    AutomotiveIcons.Settings,
+                                    stringResource(AppTab.SETTINGS.labelRes),
+                                    Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    stringResource(AppTab.SETTINGS.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = navColors
                         )
                     }
@@ -449,29 +538,75 @@ fun OpenTorqueApp(
                     NavigationRailItem(
                         selected = selectedTab == AppTab.DASHBOARD,
                         onClick = { selectedTab = AppTab.DASHBOARD },
-                        icon = { Icon(AutomotiveIcons.Dashboard, AppTab.DASHBOARD.label, Modifier.size(22.dp)) },
-                        label = { Text("Dash", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        icon = {
+                            Icon(
+                                AutomotiveIcons.Dashboard,
+                                stringResource(AppTab.DASHBOARD.labelRes),
+                                Modifier.size(22.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                stringResource(AppTab.DASHBOARD.railLabelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = railColors
                     )
                     NavigationRailItem(
                         selected = selectedTab == AppTab.FAULTS,
                         onClick = { selectedTab = AppTab.FAULTS },
                         icon = { FaultsTabIcon(dtcCount = uiState.dtcs.size) },
-                        label = { Text("Faults", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        label = {
+                            Text(
+                                stringResource(AppTab.FAULTS.railLabelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = railColors
                     )
                     NavigationRailItem(
                         selected = selectedTab == AppTab.CONNECTION,
                         onClick = { selectedTab = AppTab.CONNECTION },
-                        icon = { Icon(AutomotiveIcons.ConnectionHub, AppTab.CONNECTION.label, Modifier.size(22.dp)) },
-                        label = { Text("Link", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        icon = {
+                            Icon(
+                                AutomotiveIcons.ConnectionHub,
+                                stringResource(AppTab.CONNECTION.labelRes),
+                                Modifier.size(22.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                stringResource(AppTab.CONNECTION.railLabelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = railColors
                     )
                     NavigationRailItem(
                         selected = selectedTab == AppTab.SETTINGS,
                         onClick = { selectedTab = AppTab.SETTINGS },
-                        icon = { Icon(AutomotiveIcons.Settings, AppTab.SETTINGS.label, Modifier.size(22.dp)) },
-                        label = { Text("Prefs", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        icon = {
+                            Icon(
+                                AutomotiveIcons.Settings,
+                                stringResource(AppTab.SETTINGS.labelRes),
+                                Modifier.size(22.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                stringResource(AppTab.SETTINGS.railLabelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = railColors
                     )
                 }
@@ -567,6 +702,6 @@ private fun FaultsTabIcon(dtcCount: Int) {
             }
         }
     ) {
-        Icon(AutomotiveIcons.Warning, AppTab.FAULTS.label, Modifier.size(22.dp))
+        Icon(AutomotiveIcons.Warning, stringResource(AppTab.FAULTS.labelRes), Modifier.size(22.dp))
     }
 }

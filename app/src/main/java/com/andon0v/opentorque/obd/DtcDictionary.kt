@@ -2,23 +2,29 @@ package com.andon0v.opentorque.obd
 
 import java.util.Locale
 
-enum class DtcSubsystem(val label: String) {
-    FUEL_AIR("Fuel/Air"),
-    IGNITION("Ignition"),
-    EMISSIONS("Emissions"),
-    SPEED_IDLE("Speed/Idle"),
-    COMPUTER_OUTPUT("ECU/Output"),
-    TRANSMISSION("Transmission"),
-    CHASSIS("Chassis"),
-    BODY("Body"),
-    NETWORK("Network"),
-    POWERTRAIN("Powertrain")
+enum class DtcSubsystem(val label: String, val bgLabel: String) {
+    FUEL_AIR("Fuel/Air", "Гориво / Въздух"),
+    IGNITION("Ignition", "Запалване"),
+    EMISSIONS("Emissions", "Емисии"),
+    SPEED_IDLE("Speed/Idle", "Скорост / Празен ход"),
+    COMPUTER_OUTPUT("ECU/Output", "ЕБУ / Изходи"),
+    TRANSMISSION("Transmission", "Трансмисия"),
+    CHASSIS("Chassis", "Шаси"),
+    BODY("Body", "Купе"),
+    NETWORK("Network", "Мрежа / CAN"),
+    POWERTRAIN("Powertrain", "Задвижване");
+
+    fun localizedLabel(languageCode: String = "en"): String =
+        if (languageCode.startsWith("bg", ignoreCase = true)) bgLabel else label
 }
 
-enum class DtcSeverity(val label: String) {
-    LOW("Info"),
-    MODERATE("Caution"),
-    HIGH("Severe")
+enum class DtcSeverity(val label: String, val bgLabel: String) {
+    LOW("Info", "ИНФО"),
+    MODERATE("Caution", "ВНИМАНИЕ"),
+    HIGH("Severe", "КРИТИЧНО");
+
+    fun localizedLabel(languageCode: String = "en"): String =
+        if (languageCode.startsWith("bg", ignoreCase = true)) bgLabel else label
 }
 
 data class DtcInfo(
@@ -26,7 +32,9 @@ data class DtcInfo(
     val title: String,
     val subsystem: DtcSubsystem,
     val severity: DtcSeverity,
-    val isExactMatch: Boolean
+    val isExactMatch: Boolean,
+    val subsystemLabel: String = subsystem.label,
+    val severityLabel: String = severity.label
 )
 
 /**
@@ -211,62 +219,228 @@ object DtcDictionary {
         "U0155" to Entry("Lost Communication with Instrument Panel Cluster (IPC) Control Module", DtcSubsystem.NETWORK, DtcSeverity.MODERATE)
     )
 
+    private val BG_ENTRIES: Map<String, String> = mapOf(
+        // --- P00xx: Разпределителен вал и налягане на горивото ---
+        "P0010" to "Верига на актуатора за позиция на всмукателния разпределителен вал (Банка 1)",
+        "P0011" to "Прекалено изпреварване на всмукателния разпределителен вал (Банка 1)",
+        "P0012" to "Прекалено закъснение на всмукателния разпределителен вал (Банка 1)",
+        "P0013" to "Верига на актуатора за изпускателния разпределителен вал (Банка 1)",
+        "P0014" to "Прекалено изпреварване на изпускателния разпределителен вал (Банка 1)",
+        "P0016" to "Несъответствие между колянов и разпределителен вал (Банка 1, сензор A)",
+        "P0017" to "Несъответствие между колянов и разпределителен вал (Банка 1, сензор B)",
+        "P0087" to "Твърде ниско налягане в горивната рейка / система",
+        "P0088" to "Твърде високо налягане в горивната рейка / система",
+        "P0089" to "Неизправност на регулатора за налягане на горивото 1",
+
+        // --- P01xx: Дебитомер (MAF), MAP, IAT, Охладителна течност, Дросел, O2, Смес ---
+        "P0100" to "Неизправност във веригата на дебитомера (MAF)",
+        "P0101" to "Дебитомер (MAF) – извън обхват / производителност",
+        "P0102" to "Дебитомер (MAF) – нисък входен сигнал",
+        "P0103" to "Дебитомер (MAF) – висок входен сигнал",
+        "P0105" to "Верига на сензора за налягане във всмукателния колектор (MAP)",
+        "P0106" to "Сензор за налягане в колектора (MAP) – извън обхват / производителност",
+        "P0107" to "Сензор за налягане в колектора (MAP) – нисък сигнал",
+        "P0108" to "Сензор за налягане в колектора (MAP) – висок сигнал",
+        "P0110" to "Верига на сензора за температура на всмуквания въздух (IAT 1)",
+        "P0112" to "Сензор за температура на всмуквания въздух (IAT 1) – нисък сигнал",
+        "P0113" to "Сензор за температура на всмуквания въздух (IAT 1) – висок сигнал",
+        "P0115" to "Неизправност във веригата на сензора за охладителна течност (ECT)",
+        "P0116" to "Сензор за температура на охладителната течност – извън обхват",
+        "P0117" to "Сензор за температура на охладителната течност – нисък сигнал",
+        "P0118" to "Сензор за температура на охладителната течност – висок сигнал",
+        "P0120" to "Верига на сензор A за позиция на дросела / педала",
+        "P0121" to "Сензор A за позиция на дросела – извън обхват / производителност",
+        "P0122" to "Сензор A за позиция на дросела – ниско напрежение",
+        "P0123" to "Сензор A за позиция на дросела – високо напрежение",
+        "P0128" to "Термостат – температурата на охладителната течност е под работната",
+        "P0130" to "Верига на кислородния сензор (Банка 1, сензор 1)",
+        "P0131" to "Кислороден сензор – ниско напрежение (Банка 1, сензор 1)",
+        "P0132" to "Кислороден сензор – високо напрежение (Банка 1, сензор 1)",
+        "P0133" to "Кислороден сензор – бавна реакция (Банка 1, сензор 1)",
+        "P0134" to "Кислороден сензор – липса на активност (Банка 1, сензор 1)",
+        "P0135" to "Верига на подгрева на кислородния сензор (Банка 1, сензор 1)",
+        "P0136" to "Верига на кислородния сензор (Банка 1, сензор 2)",
+        "P0141" to "Верига на подгрева на кислородния сензор (Банка 1, сензор 2)",
+        "P0171" to "Твърде бедна горивна смес (Банка 1)",
+        "P0172" to "Твърде богата горивна смес (Банка 1)",
+        "P0174" to "Твърде бедна горивна смес (Банка 2)",
+        "P0175" to "Твърде богата горивна смес (Банка 2)",
+
+        // --- P02xx: Дюзи, прегряване, турбо / бууст ---
+        "P0201" to "Отворена / неизправна верига на дюза – цилиндър 1",
+        "P0202" to "Отворена / неизправна верига на дюза – цилиндър 2",
+        "P0203" to "Отворена / неизправна верига на дюза – цилиндър 3",
+        "P0204" to "Отворена / неизправна верига на дюза – цилиндър 4",
+        "P0217" to "Прегряване на двигателя (твърде висока температура на охл. течност)",
+        "P0234" to "Пренадуване на турбокомпресора / компресора (Overboost)",
+        "P0236" to "Сензор за налягане на турбото A – извън обхват / производителност",
+        "P0237" to "Сензор за налягане на турбото A – нисък сигнал",
+        "P0238" to "Сензор за налягане на турбото A – висок сигнал",
+        "P0243" to "Клапан за управление на налягането на турбото (Wastegate A)",
+        "P0299" to "Недостатъчно налягане на турбокомпресора (Underboost)",
+
+        // --- P03xx: Запалване и прекъсвания (Misfire) ---
+        "P0300" to "Открити случайни / множествени прекъсвания на запалването",
+        "P0301" to "Открито прекъсване на запалването в цилиндър 1",
+        "P0302" to "Открито прекъсване на запалването в цилиндър 2",
+        "P0303" to "Открито прекъсване на запалването в цилиндър 3",
+        "P0304" to "Открито прекъсване на запалването в цилиндър 4",
+        "P0305" to "Открито прекъсване на запалването в цилиндър 5",
+        "P0306" to "Открито прекъсване на запалването в цилиндър 6",
+        "P0307" to "Открито прекъсване на запалването в цилиндър 7",
+        "P0308" to "Открито прекъсване на запалването в цилиндър 8",
+        "P0325" to "Верига на детонационен сензор 1 (Банка 1)",
+        "P0335" to "Верига на сензора за позиция на коляновия вал (CKP)",
+        "P0336" to "Сензор за колянов вал (CKP) – извън обхват / производителност",
+        "P0340" to "Верига на сензора за разпределителен вал A (CMP, Банка 1)",
+        "P0341" to "Сензор за разпределителен вал A – извън обхват / производителност",
+        "P0351" to "Запалителна бобина A – неизправност във веригата",
+        "P0352" to "Запалителна бобина B – неизправност във веригата",
+        "P0353" to "Запалителна бобина C – неизправност във веригата",
+        "P0354" to "Запалителна бобина D – неизправност във веригата",
+
+        // --- P04xx: Емисии (EGR, катализатор, EVAP) ---
+        "P0400" to "Неизправност в потока на EGR системата",
+        "P0401" to "Открит недостатъчен поток през EGR системата",
+        "P0402" to "Открит прекомерен поток през EGR системата",
+        "P0420" to "Ефективност на катализатора под прага (Банка 1)",
+        "P0430" to "Ефективност на катализатора под прага (Банка 2)",
+        "P0440" to "Неизправност в системата за горивни пари (EVAP)",
+        "P0441" to "Неправилен поток на продухване в EVAP системата",
+        "P0442" to "Открит малък теч в системата за горивни пари (EVAP)",
+        "P0446" to "Верига на вентилационния клапан на EVAP системата",
+        "P0455" to "Открит голям теч в системата за горивни пари (EVAP)",
+        "P0456" to "Открит много малък теч в системата за горивни пари (EVAP)",
+
+        // --- P05xx / P06xx: Скорост, празен ход, напрежение, ЕБУ ---
+        "P0500" to "Неизправност в сензора за скорост на автомобила (VSS)",
+        "P0505" to "Неизправност в системата за управление на празния ход",
+        "P0506" to "Обороти на празен ход по-ниски от очакваните",
+        "P0507" to "Обороти на празен ход по-високи от очакваните",
+        "P0560" to "Неизправност в системното напрежение",
+        "P0562" to "Ниско системно напрежение (акумулатор / алтернатор)",
+        "P0563" to "Високо системно напрежение (презареждане)",
+        "P0600" to "Неизправност в серийната комуникационна линия",
+        "P0606" to "Грешка в процесора на ЕБУ (ECM/PCM)",
+
+        // --- P07xx: Трансмисия ---
+        "P0700" to "Грешка в системата за управление на трансмисията (заявка за MIL)",
+        "P0715" to "Верига на сензора за входящи обороти / турбина на скоростната кутия",
+        "P0720" to "Верига на сензора за изходящи обороти на скоростната кутия",
+        "P0730" to "Неправилно предавателно отношение на трансмисията",
+        "P0740" to "Верига на съединителя за блокиране на хидротрансформатора (TCC)",
+        "P0750" to "Неизправност на соленоид A за превключване на предавките",
+
+        // --- P2xxx: Разширени SAE кодове ---
+        "P2002" to "Ефективност на DPF филтъра за твърди частици под прага (Банка 1)",
+        "P2101" to "Мотор на електронния дросел – извън обхват / производителност",
+        "P2135" to "Несъответствие между сензори A/B за позиция на дросела",
+        "P2177" to "Твърде бедна смес извън празен ход (Банка 1)",
+        "P2178" to "Твърде богата смес извън празен ход (Банка 1)",
+        "P2187" to "Твърде бедна смес на празен ход (Банка 1)",
+        "P2188" to "Твърде богата смес на празен ход (Банка 1)",
+        "P2261" to "Механична неизправност на байпас клапана на турбото",
+        "P2263" to "Неизправност в системата за налягане на турбокомпресора",
+
+        // --- C0xxx / B0xxx / U0xxx: Шаси, Купе, Мрежа / CAN ---
+        "C0035" to "Верига на преден ляв сензор за скорост на колелото (ABS)",
+        "C0040" to "Верига на преден десен сензор за скорост на колелото (ABS)",
+        "C0045" to "Верига на заден ляв сензор за скорост на колелото (ABS)",
+        "C0050" to "Верига на заден десен сензор за скорост на колелото (ABS)",
+        "B0001" to "Управление на предна въздушна възглавница на водача (степен 1)",
+        "U0001" to "Неизправност във високоскоростната CAN комуникационна шина",
+        "U0073" to "Комуникационната шина на модула (Bus A) е изключена",
+        "U0100" to "Загубена комуникация с блока за управление на двигателя (ECM/PCM)",
+        "U0101" to "Загубена комуникация с модула на трансмисията (TCM)",
+        "U0121" to "Загубена комуникация с модула на ABS",
+        "U0140" to "Загубена комуникация с модула за управление на купето (BCM)",
+        "U0155" to "Загубена комуникация с арматурното табло (IPC)"
+    )
+
     val indexedCount: Int
         get() = ENTRIES.size
 
-    fun lookupExactDescription(rawCode: String): String? {
+    private fun isBulgarian(languageCode: String): Boolean =
+        languageCode.trim().startsWith("bg", ignoreCase = true)
+
+    fun lookupExactDescription(rawCode: String, languageCode: String = "en"): String? {
         val normalized = rawCode.trim().uppercase(Locale.US)
-        return ENTRIES[normalized]?.title
+        val entry = ENTRIES[normalized] ?: return null
+        return if (isBulgarian(languageCode)) {
+            BG_ENTRIES[normalized] ?: entry.title
+        } else {
+            entry.title
+        }
     }
 
     /**
      * Looks up [rawCode] in the built-in SAE J2012 dictionary, falling back to a structured
      * ISO/SAE subsystem & code-family description so no code ever renders blank.
+     *
+     * When [languageCode] starts with `"bg"`, returns Bulgarian descriptions, subsystem labels,
+     * severity labels, and OEM fallback text, gracefully falling back to English for any
+     * unindexed entry.
      */
-    fun lookup(rawCode: String): DtcInfo {
+    fun lookup(rawCode: String, languageCode: String = "en"): DtcInfo {
         val code = rawCode.trim().uppercase(Locale.US)
         val exact = ENTRIES[code]
         if (exact != null) {
+            val localizedTitle = if (isBulgarian(languageCode)) {
+                BG_ENTRIES[code] ?: exact.title
+            } else {
+                exact.title
+            }
             return DtcInfo(
                 code = code,
-                title = exact.title,
+                title = localizedTitle,
                 subsystem = exact.subsystem,
                 severity = exact.severity,
-                isExactMatch = true
+                isExactMatch = true,
+                subsystemLabel = exact.subsystem.localizedLabel(languageCode),
+                severityLabel = exact.severity.localizedLabel(languageCode)
             )
         }
-        return buildStructuredFallback(code)
+        return buildStructuredFallback(code, languageCode)
     }
 
     /**
      * Offline DTC search supporting exact 5-character codes (including OEM/unindexed fallback)
-     * as well as partial code or description keyword filtering.
+     * as well as partial code or description keyword filtering in the active [languageCode].
      */
-    fun search(rawQuery: String, limit: Int = 25): List<DtcInfo> {
-        val query = rawQuery.trim().uppercase(Locale.US)
-        if (query.isEmpty()) {
+    fun search(rawQuery: String, limit: Int = 25, languageCode: String = "en"): List<DtcInfo> {
+        val trimmed = rawQuery.trim()
+        val queryUpper = trimmed.uppercase(Locale.US)
+        if (trimmed.isEmpty()) {
             return listOf("P0171", "P0300", "P0420", "P0299", "P0101", "P0128", "U0100", "C0035")
-                .map { lookup(it) }
+                .map { lookup(it, languageCode) }
         }
 
         val results = LinkedHashMap<String, DtcInfo>()
-        if (DTC_PATTERN.matches(query)) {
-            results[query] = lookup(query)
+        if (DTC_PATTERN.matches(queryUpper)) {
+            results[queryUpper] = lookup(queryUpper, languageCode)
         }
 
+        val useBg = isBulgarian(languageCode)
         ENTRIES.forEach { (code, entry) ->
             if (results.size >= limit) return@forEach
-            if (code.contains(query) || entry.title.uppercase(Locale.US).contains(query) ||
-                entry.subsystem.label.uppercase(Locale.US).contains(query)
+            val localizedTitle = if (useBg) BG_ENTRIES[code] ?: entry.title else entry.title
+            val localizedSubsystem = entry.subsystem.localizedLabel(languageCode)
+            if (code.contains(queryUpper) ||
+                entry.title.contains(trimmed, ignoreCase = true) ||
+                localizedTitle.contains(trimmed, ignoreCase = true) ||
+                entry.subsystem.label.contains(trimmed, ignoreCase = true) ||
+                localizedSubsystem.contains(trimmed, ignoreCase = true)
             ) {
                 results.putIfAbsent(
                     code,
                     DtcInfo(
                         code = code,
-                        title = entry.title,
+                        title = localizedTitle,
                         subsystem = entry.subsystem,
                         severity = entry.severity,
-                        isExactMatch = true
+                        isExactMatch = true,
+                        subsystemLabel = localizedSubsystem,
+                        severityLabel = entry.severity.localizedLabel(languageCode)
                     )
                 )
             }
@@ -274,14 +448,23 @@ object DtcDictionary {
         return results.values.take(limit)
     }
 
-    private fun buildStructuredFallback(code: String): DtcInfo {
+    private fun buildStructuredFallback(code: String, languageCode: String): DtcInfo {
+        val useBg = isBulgarian(languageCode)
         if (code.length < 2) {
+            val subsystem = DtcSubsystem.POWERTRAIN
+            val severity = DtcSeverity.MODERATE
             return DtcInfo(
                 code = code.ifEmpty { "UNKNOWN" },
-                title = "Unrecognized Diagnostic Trouble Code",
-                subsystem = DtcSubsystem.POWERTRAIN,
-                severity = DtcSeverity.MODERATE,
-                isExactMatch = false
+                title = if (useBg) {
+                    "Неразпознат диагностичен код за грешка"
+                } else {
+                    "Unrecognized Diagnostic Trouble Code"
+                },
+                subsystem = subsystem,
+                severity = severity,
+                isExactMatch = false,
+                subsystemLabel = subsystem.localizedLabel(languageCode),
+                severityLabel = severity.localizedLabel(languageCode)
             )
         }
 
@@ -289,35 +472,113 @@ object DtcDictionary {
         val scopeDigit = code[1]
         val familyDigit = code.getOrNull(2)
 
-        val scopeLabel = when (scopeDigit) {
-            '0', '2' -> "SAE Generic"
-            '1', '3' -> "Manufacturer-Specific (OEM)"
-            else -> "OBD-II"
+        val scopeLabel = if (useBg) {
+            when (scopeDigit) {
+                '0', '2' -> "SAE стандартен"
+                '1', '3' -> "Производител-специфичен (OEM)"
+                else -> "OBD-II"
+            }
+        } else {
+            when (scopeDigit) {
+                '0', '2' -> "SAE Generic"
+                '1', '3' -> "Manufacturer-Specific (OEM)"
+                else -> "OBD-II"
+            }
         }
 
-        val (subsystem, familyDetail, severity) = when (prefix) {
+        val (subsystem, familyDetailEn, familyDetailBg, severity) = when (prefix) {
             'P' -> when (familyDigit) {
-                '0', '1', '2' -> Triple(DtcSubsystem.FUEL_AIR, "Fuel & Air Metering / Induction", DtcSeverity.MODERATE)
-                '3' -> Triple(DtcSubsystem.IGNITION, "Ignition System / Misfire", DtcSeverity.HIGH)
-                '4' -> Triple(DtcSubsystem.EMISSIONS, "Auxiliary Emission Controls", DtcSeverity.MODERATE)
-                '5' -> Triple(DtcSubsystem.SPEED_IDLE, "Vehicle Speed, Idle & Auxiliary Inputs", DtcSeverity.MODERATE)
-                '6' -> Triple(DtcSubsystem.COMPUTER_OUTPUT, "Computer & Output Circuits", DtcSeverity.HIGH)
-                '7', '8', '9' -> Triple(DtcSubsystem.TRANSMISSION, "Transmission / Drivetrain", DtcSeverity.HIGH)
-                else -> Triple(DtcSubsystem.POWERTRAIN, "Powertrain Control", DtcSeverity.MODERATE)
+                '0', '1', '2' -> FallbackMeta(
+                    DtcSubsystem.FUEL_AIR,
+                    "Fuel & Air Metering / Induction",
+                    "Гориво и въздух / Пълнене",
+                    DtcSeverity.MODERATE
+                )
+                '3' -> FallbackMeta(
+                    DtcSubsystem.IGNITION,
+                    "Ignition System / Misfire",
+                    "Запалителна система / Прекъсвания",
+                    DtcSeverity.HIGH
+                )
+                '4' -> FallbackMeta(
+                    DtcSubsystem.EMISSIONS,
+                    "Auxiliary Emission Controls",
+                    "Допълнителен контрол на емисиите",
+                    DtcSeverity.MODERATE
+                )
+                '5' -> FallbackMeta(
+                    DtcSubsystem.SPEED_IDLE,
+                    "Vehicle Speed, Idle & Auxiliary Inputs",
+                    "Скорост, празен ход и спомагателни входове",
+                    DtcSeverity.MODERATE
+                )
+                '6' -> FallbackMeta(
+                    DtcSubsystem.COMPUTER_OUTPUT,
+                    "Computer & Output Circuits",
+                    "ЕБУ и изходни вериги",
+                    DtcSeverity.HIGH
+                )
+                '7', '8', '9' -> FallbackMeta(
+                    DtcSubsystem.TRANSMISSION,
+                    "Transmission / Drivetrain",
+                    "Трансмисия / Силово предаване",
+                    DtcSeverity.HIGH
+                )
+                else -> FallbackMeta(
+                    DtcSubsystem.POWERTRAIN,
+                    "Powertrain Control",
+                    "Управление на задвижването",
+                    DtcSeverity.MODERATE
+                )
             }
 
-            'C' -> Triple(DtcSubsystem.CHASSIS, "Chassis / ABS / Stability Control", DtcSeverity.MODERATE)
-            'B' -> Triple(DtcSubsystem.BODY, "Body / SRS / Cabin Electronics", DtcSeverity.LOW)
-            'U' -> Triple(DtcSubsystem.NETWORK, "CAN / Vehicle Network Communication", DtcSeverity.MODERATE)
-            else -> Triple(DtcSubsystem.POWERTRAIN, "Powertrain Control", DtcSeverity.MODERATE)
+            'C' -> FallbackMeta(
+                DtcSubsystem.CHASSIS,
+                "Chassis / ABS / Stability Control",
+                "Шаси / ABS / Стабилност",
+                DtcSeverity.MODERATE
+            )
+            'B' -> FallbackMeta(
+                DtcSubsystem.BODY,
+                "Body / SRS / Cabin Electronics",
+                "Купе / SRS / Салонна електроника",
+                DtcSeverity.LOW
+            )
+            'U' -> FallbackMeta(
+                DtcSubsystem.NETWORK,
+                "CAN / Vehicle Network Communication",
+                "Мрежа / CAN комуникация",
+                DtcSeverity.MODERATE
+            )
+            else -> FallbackMeta(
+                DtcSubsystem.POWERTRAIN,
+                "Powertrain Control",
+                "Управление на задвижването",
+                DtcSeverity.MODERATE
+            )
+        }
+
+        val title = if (useBg) {
+            "$scopeLabel – $familyDetailBg ($code)"
+        } else {
+            "$scopeLabel $familyDetailEn Fault ($code)"
         }
 
         return DtcInfo(
             code = code,
-            title = "$scopeLabel $familyDetail Fault ($code)",
+            title = title,
             subsystem = subsystem,
             severity = severity,
-            isExactMatch = false
+            isExactMatch = false,
+            subsystemLabel = subsystem.localizedLabel(languageCode),
+            severityLabel = severity.localizedLabel(languageCode)
         )
     }
+
+    private data class FallbackMeta(
+        val subsystem: DtcSubsystem,
+        val familyDetailEn: String,
+        val familyDetailBg: String,
+        val severity: DtcSeverity
+    )
 }

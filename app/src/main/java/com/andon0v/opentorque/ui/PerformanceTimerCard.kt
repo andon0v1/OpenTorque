@@ -23,13 +23,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.PerformanceTimerSnapshot
+import com.andon0v.opentorque.obd.SpeedUnit
 import com.andon0v.opentorque.obd.TimerState
 import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
 import com.andon0v.opentorque.ui.components.AutomotiveIcons
@@ -94,13 +97,13 @@ fun PerformanceTimerCard(
                     )
                     Column {
                         Text(
-                            text = "PERFORMANCE TIMERS",
+                            text = stringResource(R.string.perf_timers_header),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = AccentCyan
                         )
                         Text(
-                            text = "Interpolated OBD-II speed runs (${displayUnits.speed.symbol})",
+                            text = stringResource(R.string.perf_timers_subtitle_fmt, displayUnits.speed.symbol),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -112,7 +115,7 @@ fun PerformanceTimerCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Reset",
+                        text = stringResource(R.string.action_reset),
                         color = AccentAmber,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
@@ -144,9 +147,9 @@ fun PerformanceTimerCard(
                     state = snapshot.zeroToTargetState,
                     timeSeconds = zeroDisplayTime,
                     bestSeconds = zeroBest?.elapsedSeconds,
-                    splitText = zeroSplit?.let { "0–60 km/h: ${"%.2f".format(Locale.US, it)}s" },
+                    splitText = zeroSplit?.let { stringResource(R.string.perf_timer_split_60_fmt, it) },
                     peaksText = zeroPeaks,
-                    hint = snapshot.zeroToTargetHint,
+                    hint = localizedZeroHint(snapshot.zeroToTargetState),
                     modifier = Modifier.weight(1f)
                 )
 
@@ -169,7 +172,7 @@ fun PerformanceTimerCard(
                     bestSeconds = rollBest?.elapsedSeconds,
                     splitText = null,
                     peaksText = rollPeaks,
-                    hint = snapshot.rollOnHint,
+                    hint = localizedRollHint(snapshot.rollOnState, displayUnits.speed),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -232,7 +235,7 @@ private fun TimerSubCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = state.label.uppercase(Locale.US),
+                        text = stringResource(timerStateLabelRes(state)).uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = badgeFg,
@@ -264,12 +267,13 @@ private fun TimerSubCard(
 
             if (bestSeconds != null) {
                 Text(
-                    text = "PB: ${"%.2f".format(Locale.US, bestSeconds)}s",
+                    text = stringResource(R.string.perf_timer_best_fmt, bestSeconds),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = AccentEmerald,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -320,6 +324,36 @@ private fun formatRunPeaks(
         }
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" • ")
+}
+
+private fun timerStateLabelRes(state: TimerState): Int = when (state) {
+    TimerState.IDLE -> R.string.perf_timer_state_idle
+    TimerState.READY -> R.string.perf_timer_state_ready
+    TimerState.RUNNING -> R.string.perf_timer_state_running
+    TimerState.COMPLETED -> R.string.perf_timer_state_completed
+    TimerState.ABORTED -> R.string.perf_timer_state_aborted
+}
+
+@Composable
+private fun localizedZeroHint(state: TimerState): String = when (state) {
+    TimerState.IDLE -> stringResource(R.string.perf_timer_hint_zero_idle)
+    TimerState.READY -> stringResource(R.string.perf_timer_hint_zero_ready)
+    TimerState.RUNNING -> stringResource(R.string.perf_timer_hint_running)
+    TimerState.COMPLETED -> stringResource(R.string.perf_timer_hint_zero_done)
+    TimerState.ABORTED -> stringResource(R.string.perf_timer_hint_zero_aborted)
+}
+
+@Composable
+private fun localizedRollHint(state: TimerState, unit: SpeedUnit): String = when (state) {
+    TimerState.IDLE -> stringResource(
+        if (unit == SpeedUnit.MPH) R.string.perf_timer_hint_roll_idle_mph else R.string.perf_timer_hint_roll_idle_kmh
+    )
+    TimerState.READY -> stringResource(
+        if (unit == SpeedUnit.MPH) R.string.perf_timer_hint_roll_ready_mph else R.string.perf_timer_hint_roll_ready_kmh
+    )
+    TimerState.RUNNING -> stringResource(R.string.perf_timer_hint_running)
+    TimerState.COMPLETED -> stringResource(R.string.perf_timer_hint_roll_done)
+    TimerState.ABORTED -> stringResource(R.string.perf_timer_hint_roll_aborted)
 }
 
 private fun timerStateColors(state: TimerState): Pair<Color, Color> = when (state) {

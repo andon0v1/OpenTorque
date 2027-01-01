@@ -30,11 +30,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.ui.theme.AccentAmber
 import com.andon0v.opentorque.ui.theme.AccentCrimson
 import com.andon0v.opentorque.ui.theme.AccentCrimsonDim
@@ -114,13 +117,20 @@ fun ArcGaugeCard(
                     text = title.uppercase(),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isShiftWarningActive) AccentCrimson else TextSecondary,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 Text(
-                    text = if (isShiftWarningActive) "SHIFT" else pidLabel,
+                    text = if (isShiftWarningActive) stringResource(R.string.dashboard_shift_badge) else pidLabel,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isShiftWarningActive) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isShiftWarningActive) AccentCrimson else TextMuted
+                    color = if (isShiftWarningActive) AccentCrimson else TextMuted,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 

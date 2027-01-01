@@ -49,11 +49,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.obd.AlertLevel
 import com.andon0v.opentorque.obd.DerivedTelemetryCalculator
 import com.andon0v.opentorque.obd.PidDecoder
@@ -127,11 +129,11 @@ fun DashboardScreen(
 
     val coolantColor = alertAccentColor(coolantAlert, AccentEmerald)
     val coolantStatus = when {
-        uiState.coolantTempC == null -> "Awaiting data"
-        coolantAlert == AlertLevel.CRITICAL -> "CRITICAL"
-        coolantAlert == AlertLevel.WARNING -> "Warning"
-        uiState.coolantTempC >= 70 -> "Normal"
-        else -> "Cold engine"
+        uiState.coolantTempC == null -> stringResource(R.string.coolant_awaiting_data)
+        coolantAlert == AlertLevel.CRITICAL -> stringResource(R.string.coolant_critical)
+        coolantAlert == AlertLevel.WARNING -> stringResource(R.string.coolant_warning)
+        uiState.coolantTempC >= 70 -> stringResource(R.string.coolant_normal)
+        else -> stringResource(R.string.coolant_cold)
     }
 
     val rpmDisplay = uiState.rpm?.roundToInt()?.let { "%,d".format(Locale.US, it) } ?: "—"
@@ -171,22 +173,77 @@ fun DashboardScreen(
         else -> AccentAmber
     }
 
+    val voltagePeakText = formatRangeText(uiState.peaks.voltageV) { "%.1fV".format(Locale.US, it) }
+    val throttlePeakText = formatRangeText(uiState.peaks.throttlePct) { "%.0f%%".format(Locale.US, it) }
+    val timingPeakText = formatRangeText(uiState.peaks.timingAdvanceDeg) { "%+.1f°".format(Locale.US, it) }
+    val lambdaPeakText = formatRangeText(uiState.peaks.widebandLambda) { "%.3f".format(Locale.US, it) }
+    val widebandVPekText = formatRangeText(uiState.peaks.widebandVoltageV) { "%.2fV".format(Locale.US, it) }
+    val o2B1S2PeakText = formatRangeText(uiState.peaks.o2B1S2V) { "%.2fV".format(Locale.US, it) }
+    val loadPeakText = formatRangeText(uiState.peaks.engineLoadPct) { "%.0f%%".format(Locale.US, it) }
+    val stftPeakText = formatRangeText(uiState.peaks.stftBank1Pct) { "%+.1f%%".format(Locale.US, it) }
+    val ltftPeakText = formatRangeText(uiState.peaks.ltftBank1Pct) { "%+.1f%%".format(Locale.US, it) }
+    val mafPeakText = formatRangeText(uiState.peaks.mafGs) { "%.2f g/s".format(Locale.US, it) }
+    val vePeakText = formatRangeText(uiState.peaks.volumetricEfficiencyPct) { "%.0f%%".format(Locale.US, it) }
+    val powerPeakText = formatRangeText(uiState.peaks.wheelPowerKw) { "%.1f kW".format(Locale.US, it) }
+
+    // Pre-resolve localized strings for compact telemetry cards
+    val strBoostTitle = stringResource(R.string.sensor_boost_vacuum)
+    val strMapBaro = uiState.mapKpa?.let { map ->
+        stringResource(R.string.subtitle_map_baro_fmt, map, derived.effectiveBarometricKpa.roundToInt())
+    }
+    val strMeasuredAfrTitle = stringResource(R.string.sensor_measured_afr)
+    val strStoich = stringResource(R.string.subtitle_stoich_fmt, uiState.vehicleProfile.stoichAfr)
+    val strInstantEconTitle = stringResource(R.string.sensor_instant_economy)
+    val strStationary = stringResource(R.string.subtitle_stationary)
+    val strLiveMafMapAfr = stringResource(R.string.subtitle_live_maf_map_afr)
+    val strAvgEconTitle = stringResource(R.string.sensor_avg_economy)
+    val strSessionIntegrated = stringResource(R.string.subtitle_session_integrated)
+    val strBatteryTitle = stringResource(R.string.sensor_battery)
+    val strThrottleTitle = stringResource(R.string.sensor_throttle)
+    val strTimingTitle = stringResource(R.string.sensor_timing_advance)
+    val strIntakeTitle = stringResource(R.string.sensor_intake_air)
+    val strWidebandLambdaTitle = stringResource(R.string.sensor_wideband_lambda)
+    val strWidebandVoltageTitle = stringResource(R.string.sensor_wideband_voltage)
+    val strO2B1S1Title = stringResource(R.string.sensor_o2_b1s1_pre_cat)
+    val strO2B1S1TrimNote = uiState.o2B1S1NarrowbandStftPct?.let {
+        stringResource(R.string.subtitle_stft_fmt, PidDecoder.formatFuelTrim(it))
+    }
+    val strNarrowbandSensor = stringResource(R.string.subtitle_narrowband_sensor)
+    val strBaroTitle = stringResource(R.string.sensor_barometric)
+    val strAmbientBoostRef = stringResource(R.string.subtitle_ambient_boost_ref)
+    val strO2B1S2Title = stringResource(R.string.sensor_o2_b1s2_post_cat)
+    val strO2B1S2TrimNote = uiState.o2B1S2StftPct?.let {
+        stringResource(R.string.subtitle_trim_fmt, PidDecoder.formatFuelTrim(it))
+    }
+    val strLoadTitle = stringResource(R.string.sensor_engine_load)
+    val strStftTitle = stringResource(R.string.sensor_stft_b1)
+    val strLtftTitle = stringResource(R.string.sensor_ltft_b1)
+    val strMafTitle = stringResource(R.string.sensor_maf_air_flow)
+    val strVeTitle = stringResource(R.string.sensor_volumetric_eff)
+    val strPowerTitle = stringResource(R.string.sensor_wheel_power)
+    val strWaitingMotion = stringResource(R.string.subtitle_waiting_motion)
+    val strTorqueTitle = stringResource(R.string.sensor_torque_est)
+    val strMassKg = stringResource(R.string.subtitle_mass_kg_fmt, uiState.vehicleProfile.vehicleMassKg.roundToInt())
+    val strTripMovingTitle = stringResource(R.string.sensor_trip_moving)
+    val strActive = stringResource(R.string.subtitle_active)
+    val strPaused = stringResource(R.string.subtitle_paused)
+    val strTripStationaryTitle = stringResource(R.string.sensor_trip_stationary)
+    val strIdling = stringResource(R.string.subtitle_idling)
+    val strStandby = stringResource(R.string.subtitle_standby)
+
     // Build ordered list of visible compact telemetry cards for adaptive 2/3/4-column grids
     val compactCards = buildList {
         if (uiState.shouldDisplayGauge(GaugeId.BOOST, PidDecoder.PID_INTAKE_MAP)) {
-            val mapSubtitle = uiState.mapKpa?.let { map ->
-                "MAP $map • Baro ${derived.effectiveBarometricKpa.roundToInt()} kPa"
-            }
             add(
                 TelemetryCardSpec(
-                    title = "Boost / Vacuum",
+                    title = strBoostTitle,
                     pidLabel = "010B",
                     valueText = boostValueText,
                     unit = units.pressure.symbol,
                     accentColor = boostColor,
                     progress = derived.boostBar?.let { ((it + 0.8) / 1.8).toFloat().coerceIn(0f, 1f) },
                     peakProgress = uiState.peaks.boostBar.max?.let { ((it + 0.8) / 1.8).toFloat().coerceIn(0f, 1f) },
-                    peakText = boostPeakText ?: mapSubtitle,
+                    peakText = boostPeakText ?: strMapBaro,
                     supported = uiState.isPidSupported(PidDecoder.PID_INTAKE_MAP)
                 )
             )
@@ -194,13 +251,13 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.MEASURED_AFR, PidDecoder.PID_O2_B1S1_WIDEBAND)) {
             add(
                 TelemetryCardSpec(
-                    title = "Measured AFR",
+                    title = strMeasuredAfrTitle,
                     pidLabel = "0124 • AFR",
                     valueText = afrDisplay,
                     unit = ":1",
                     accentColor = afrColor,
                     progress = derived.measuredAfr?.let { ((it - 10.0) / 8.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = afrPeakText ?: "Stoich ${"%.1f".format(Locale.US, uiState.vehicleProfile.stoichAfr)}",
+                    peakText = afrPeakText ?: strStoich,
                     supported = uiState.isPidSupported(PidDecoder.PID_O2_B1S1_WIDEBAND)
                 )
             )
@@ -208,53 +265,53 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.INSTANT_ECONOMY)) {
             add(
                 TelemetryCardSpec(
-                    title = "Instant Economy",
+                    title = strInstantEconTitle,
                     pidLabel = "CALC",
                     valueText = ObdUnitConverter.formatFuelEconomy(derived.instantFuelEconomyLPer100Km, units.fuelEconomy),
                     unit = units.fuelEconomy.symbol,
                     accentColor = AccentEmerald,
                     progress = derived.instantFuelEconomyLPer100Km?.let { (it / 20.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = if ((uiState.speedKmh ?: 0) == 0) "Stationary" else "Live MAF / MAP + AFR"
+                    peakText = if ((uiState.speedKmh ?: 0) == 0) strStationary else strLiveMafMapAfr
                 )
             )
         }
         if (uiState.shouldDisplayGauge(GaugeId.AVG_ECONOMY)) {
             add(
                 TelemetryCardSpec(
-                    title = "Avg Economy",
+                    title = strAvgEconTitle,
                     pidLabel = "SESSION",
                     valueText = ObdUnitConverter.formatFuelEconomy(derived.averageFuelEconomyLPer100Km, units.fuelEconomy),
                     unit = units.fuelEconomy.symbol,
                     accentColor = AccentCyan,
                     progress = derived.averageFuelEconomyLPer100Km?.let { (it / 20.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = "Session integrated"
+                    peakText = strSessionIntegrated
                 )
             )
         }
         if (uiState.shouldDisplayGauge(GaugeId.VOLTAGE)) {
             add(
                 TelemetryCardSpec(
-                    title = "Battery",
+                    title = strBatteryTitle,
                     pidLabel = "ATRV",
                     valueText = PidDecoder.formatVoltage(uiState.voltageV),
                     unit = "V",
                     accentColor = alertAccentColor(voltageAlert, AccentEmerald),
                     alertLevel = voltageAlert,
                     progress = uiState.voltageV?.let { ((it - 10.0) / 5.5).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.voltageV) { "%.1fV".format(Locale.US, it) }
+                    peakText = voltagePeakText
                 )
             )
         }
         if (uiState.shouldDisplayGauge(GaugeId.THROTTLE, PidDecoder.PID_THROTTLE_POS)) {
             add(
                 TelemetryCardSpec(
-                    title = "Throttle",
+                    title = strThrottleTitle,
                     pidLabel = "0111",
                     valueText = PidDecoder.formatPercent(uiState.throttlePct),
                     unit = "%",
                     accentColor = AccentCyan,
                     progress = uiState.throttlePct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.throttlePct) { "%.0f%%".format(Locale.US, it) },
+                    peakText = throttlePeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_THROTTLE_POS)
                 )
             )
@@ -262,13 +319,13 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.TIMING_ADVANCE, PidDecoder.PID_TIMING_ADVANCE)) {
             add(
                 TelemetryCardSpec(
-                    title = "Timing Advance",
+                    title = strTimingTitle,
                     pidLabel = "010E",
                     valueText = PidDecoder.formatTiming(uiState.timingAdvanceDeg),
                     unit = "°",
                     accentColor = AccentCyan,
                     progress = uiState.timingAdvanceDeg?.let { ((it + 20.0) / 70.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.timingAdvanceDeg) { "%+.1f°".format(Locale.US, it) },
+                    peakText = timingPeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_TIMING_ADVANCE)
                 )
             )
@@ -276,7 +333,7 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.INTAKE, PidDecoder.PID_INTAKE_AIR_TEMP)) {
             add(
                 TelemetryCardSpec(
-                    title = "Intake Air",
+                    title = strIntakeTitle,
                     pidLabel = "010F",
                     valueText = intakeValue?.toString() ?: "—",
                     unit = units.temp.symbol,
@@ -290,13 +347,13 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.WIDEBAND_LAMBDA, PidDecoder.PID_O2_B1S1_WIDEBAND)) {
             add(
                 TelemetryCardSpec(
-                    title = "Wideband λ",
+                    title = strWidebandLambdaTitle,
                     pidLabel = "0124",
                     valueText = PidDecoder.formatLambda(uiState.widebandLambda),
                     unit = "λ",
                     accentColor = AccentEmerald,
                     progress = uiState.widebandLambda?.let { ((it - 0.7) / 0.6).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.widebandLambda) { "%.3f".format(Locale.US, it) },
+                    peakText = lambdaPeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_O2_B1S1_WIDEBAND)
                 )
             )
@@ -304,28 +361,27 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.WIDEBAND_VOLTAGE, PidDecoder.PID_O2_B1S1_WIDEBAND)) {
             add(
                 TelemetryCardSpec(
-                    title = "Wideband O2 V",
+                    title = strWidebandVoltageTitle,
                     pidLabel = "0124",
                     valueText = PidDecoder.formatPrecisionVoltage(uiState.widebandVoltageV),
                     unit = "V",
                     accentColor = AccentCyan,
                     progress = uiState.widebandVoltageV?.let { (it / 5.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.widebandVoltageV) { "%.2fV".format(Locale.US, it) },
+                    peakText = widebandVPekText,
                     supported = uiState.isPidSupported(PidDecoder.PID_O2_B1S1_WIDEBAND)
                 )
             )
         }
         if (uiState.shouldDisplayGauge(GaugeId.O2_B1S1_NARROWBAND, PidDecoder.PID_O2_B1S1_NARROWBAND)) {
-            val trimNote = uiState.o2B1S1NarrowbandStftPct?.let { "STFT ${PidDecoder.formatFuelTrim(it)}%" }
             add(
                 TelemetryCardSpec(
-                    title = "O2 B1S1 (Pre-Cat)",
+                    title = strO2B1S1Title,
                     pidLabel = "0114",
                     valueText = PidDecoder.formatPrecisionVoltage(uiState.o2B1S1NarrowbandVoltageV),
                     unit = "V",
                     accentColor = AccentEmerald,
                     progress = uiState.o2B1S1NarrowbandVoltageV?.let { (it / 1.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = trimNote ?: "Narrowband sensor",
+                    peakText = strO2B1S1TrimNote ?: strNarrowbandSensor,
                     supported = uiState.isPidSupported(PidDecoder.PID_O2_B1S1_NARROWBAND)
                 )
             )
@@ -333,28 +389,27 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.BAROMETRIC, PidDecoder.PID_BAROMETRIC_PRESSURE)) {
             add(
                 TelemetryCardSpec(
-                    title = "Barometric",
+                    title = strBaroTitle,
                     pidLabel = "0133",
                     valueText = uiState.barometricKpa?.toString() ?: "—",
                     unit = "kPa",
                     accentColor = AccentCyan,
                     progress = uiState.barometricKpa?.let { ((it - 60) / 55.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = "Ambient boost ref.",
+                    peakText = strAmbientBoostRef,
                     supported = uiState.isPidSupported(PidDecoder.PID_BAROMETRIC_PRESSURE)
                 )
             )
         }
         if (uiState.shouldDisplayGauge(GaugeId.O2_B1S2_VOLTAGE, PidDecoder.PID_O2_B1S2_NARROWBAND)) {
-            val trimNote = uiState.o2B1S2StftPct?.let { "Trim ${PidDecoder.formatFuelTrim(it)}%" }
             add(
                 TelemetryCardSpec(
-                    title = "O2 B1S2 (Post-Cat)",
+                    title = strO2B1S2Title,
                     pidLabel = "0115",
                     valueText = PidDecoder.formatPrecisionVoltage(uiState.o2B1S2VoltageV),
                     unit = "V",
                     accentColor = AccentEmerald,
                     progress = uiState.o2B1S2VoltageV?.let { (it / 1.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = trimNote ?: formatRangeText(uiState.peaks.o2B1S2V) { "%.2fV".format(Locale.US, it) },
+                    peakText = strO2B1S2TrimNote ?: o2B1S2PeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_O2_B1S2_NARROWBAND)
                 )
             )
@@ -362,14 +417,14 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.LOAD, PidDecoder.PID_ENGINE_LOAD)) {
             add(
                 TelemetryCardSpec(
-                    title = "Engine Load",
+                    title = strLoadTitle,
                     pidLabel = "0104",
                     valueText = PidDecoder.formatPercent(uiState.engineLoadPct),
                     unit = "%",
                     accentColor = alertAccentColor(loadAlert, AccentCyan),
                     alertLevel = loadAlert,
                     progress = uiState.engineLoadPct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.engineLoadPct) { "%.0f%%".format(Locale.US, it) },
+                    peakText = loadPeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_ENGINE_LOAD)
                 )
             )
@@ -377,14 +432,14 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.STFT, PidDecoder.PID_STFT_BANK_1)) {
             add(
                 TelemetryCardSpec(
-                    title = "STFT Bank 1",
+                    title = strStftTitle,
                     pidLabel = "0106",
                     valueText = PidDecoder.formatFuelTrim(uiState.stftBank1Pct),
                     unit = "%",
                     accentColor = alertAccentColor(stftAlert, AccentEmerald),
                     alertLevel = stftAlert,
                     progress = uiState.stftBank1Pct?.let { ((it + 25.0) / 50.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.stftBank1Pct) { "%+.1f%%".format(Locale.US, it) },
+                    peakText = stftPeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_STFT_BANK_1)
                 )
             )
@@ -392,14 +447,14 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.LTFT, PidDecoder.PID_LTFT_BANK_1)) {
             add(
                 TelemetryCardSpec(
-                    title = "LTFT Bank 1",
+                    title = strLtftTitle,
                     pidLabel = "0107",
                     valueText = PidDecoder.formatFuelTrim(uiState.ltftBank1Pct),
                     unit = "%",
                     accentColor = alertAccentColor(ltftAlert, AccentEmerald),
                     alertLevel = ltftAlert,
                     progress = uiState.ltftBank1Pct?.let { ((it + 25.0) / 50.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.ltftBank1Pct) { "%+.1f%%".format(Locale.US, it) },
+                    peakText = ltftPeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_LTFT_BANK_1)
                 )
             )
@@ -407,13 +462,13 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.MAF, PidDecoder.PID_MAF_RATE)) {
             add(
                 TelemetryCardSpec(
-                    title = "MAF Air Flow",
+                    title = strMafTitle,
                     pidLabel = "0110",
                     valueText = PidDecoder.formatMaf(uiState.mafGs),
                     unit = "g/s",
                     accentColor = AccentCyan,
                     progress = uiState.mafGs?.let { (it / 80.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.mafGs) { "%.2f g/s".format(Locale.US, it) },
+                    peakText = mafPeakText,
                     supported = uiState.isPidSupported(PidDecoder.PID_MAF_RATE)
                 )
             )
@@ -421,13 +476,13 @@ fun DashboardScreen(
         if (uiState.shouldDisplayGauge(GaugeId.VE_PCT)) {
             add(
                 TelemetryCardSpec(
-                    title = "Volumetric Eff.",
+                    title = strVeTitle,
                     pidLabel = "CALC • VE",
                     valueText = PidDecoder.formatPercent(derived.volumetricEfficiencyPct),
                     unit = "%",
                     accentColor = AccentCyan,
                     progress = derived.volumetricEfficiencyPct?.let { (it / 130.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = formatRangeText(uiState.peaks.volumetricEfficiencyPct) { "%.0f%%".format(Locale.US, it) }
+                    peakText = vePeakText
                 )
             )
         }
@@ -435,50 +490,46 @@ fun DashboardScreen(
             val waitingForMotion = (uiState.speedKmh ?: 0) <= 5
             add(
                 TelemetryCardSpec(
-                    title = "Wheel Power",
+                    title = strPowerTitle,
                     pidLabel = "PHYSICS",
                     valueText = DerivedTelemetryCalculator.formatPowerKw(derived.wheelPowerKw),
                     unit = "kW",
                     accentColor = AccentAmber,
                     progress = derived.wheelPowerKw?.let { (it / 140.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = if (waitingForMotion) {
-                        "Waiting (>5 km/h)"
-                    } else {
-                        formatRangeText(uiState.peaks.wheelPowerKw) { "%.1f kW".format(Locale.US, it) }
-                    }
+                    peakText = if (waitingForMotion) strWaitingMotion else powerPeakText
                 )
             )
             add(
                 TelemetryCardSpec(
-                    title = "Torque Est.",
+                    title = strTorqueTitle,
                     pidLabel = "PHYSICS",
                     valueText = DerivedTelemetryCalculator.formatTorqueNm(derived.engineTorqueNm),
                     unit = "Nm",
                     accentColor = AccentAmber,
                     progress = derived.engineTorqueNm?.let { (it / 260.0).toFloat().coerceIn(0f, 1f) },
-                    peakText = if (waitingForMotion) "Stationary" else "${uiState.vehicleProfile.vehicleMassKg.roundToInt()} kg mass"
+                    peakText = if (waitingForMotion) strStationary else strMassKg
                 )
             )
         }
         if (uiState.shouldDisplayGauge(GaugeId.TRIP_TIMERS)) {
             add(
                 TelemetryCardSpec(
-                    title = "Trip Moving",
+                    title = strTripMovingTitle,
                     pidLabel = "TIMER",
                     valueText = DerivedTelemetryCalculator.formatTimerMmSs(derived.movingTimeMs),
                     unit = "",
                     accentColor = AccentEmerald,
-                    peakText = if ((uiState.speedKmh ?: 0) > 0) "Active" else "Paused"
+                    peakText = if ((uiState.speedKmh ?: 0) > 0) strActive else strPaused
                 )
             )
             add(
                 TelemetryCardSpec(
-                    title = "Trip Stationary",
+                    title = strTripStationaryTitle,
                     pidLabel = "TIMER",
                     valueText = DerivedTelemetryCalculator.formatTimerMmSs(derived.stationaryTimeMs),
                     unit = "",
                     accentColor = AccentAmber,
-                    peakText = if (uiState.isConnected && (uiState.speedKmh ?: 0) == 0) "Idling" else "Standby"
+                    peakText = if (uiState.isConnected && (uiState.speedKmh ?: 0) == 0) strIdling else strStandby
                 )
             )
         }
@@ -525,7 +576,12 @@ fun DashboardScreen(
                     selected = selected,
                     onClick = { onSelectPreset(preset) },
                     label = {
-                        Text(preset.label, style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = stringResource(presetLabelRes(preset)),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = CockpitSurfaceHigh,
@@ -543,11 +599,17 @@ fun DashboardScreen(
             }
 
             if (uiState.isConnected) {
-                val modeShort = if (uiState.pollingMode == PollingMode.ADAPTIVE_TWO_TIER) "Adaptive" else "Uniform"
+                val modeShort = stringResource(
+                    if (uiState.pollingMode == PollingMode.ADAPTIVE_TWO_TIER) {
+                        R.string.polling_short_adaptive
+                    } else {
+                        R.string.polling_short_uniform
+                    }
+                )
                 val hzText = if (uiState.refreshRateHz > 0.0) {
-                    "%.1f Hz • %s".format(Locale.US, uiState.refreshRateHz, modeShort)
+                    stringResource(R.string.dashboard_hz_fmt, uiState.refreshRateHz, modeShort)
                 } else {
-                    "Seeding… • $modeShort"
+                    stringResource(R.string.dashboard_seeding_fmt, modeShort)
                 }
                 Box(
                     modifier = Modifier
@@ -560,7 +622,9 @@ fun DashboardScreen(
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = AccentEmerald
+                        color = AccentEmerald,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -573,7 +637,7 @@ fun DashboardScreen(
                 modifier = Modifier.height(34.dp)
             ) {
                 Text(
-                    text = "Reset Peaks",
+                    text = stringResource(R.string.dashboard_reset_peaks),
                     style = MaterialTheme.typography.labelMedium,
                     color = AccentCyan,
                     maxLines = 1,
@@ -589,7 +653,7 @@ fun DashboardScreen(
                 modifier = Modifier.height(34.dp)
             ) {
                 Text(
-                    text = "Night HUD",
+                    text = stringResource(R.string.dashboard_night_hud),
                     style = MaterialTheme.typography.labelMedium,
                     color = AccentAmber,
                     maxLines = 1,
@@ -622,7 +686,7 @@ fun DashboardScreen(
                 ) {
                     if (showRpm) {
                         ArcGaugeCard(
-                            title = "Engine Speed",
+                            title = stringResource(R.string.sensor_engine_speed),
                             pidLabel = "010C",
                             valueText = rpmDisplay,
                             unit = "RPM",
@@ -644,7 +708,7 @@ fun DashboardScreen(
                     }
                     if (showSpeed) {
                         ArcGaugeCard(
-                            title = "Speed",
+                            title = stringResource(R.string.sensor_speed),
                             pidLabel = "010D",
                             valueText = speedValue?.toString() ?: "—",
                             unit = units.speed.symbol,
@@ -655,7 +719,7 @@ fun DashboardScreen(
                             peakValue = speedPeakValue,
                             warningFraction = 0.75f,
                             warningColor = AccentAmber,
-                            subtitle = speedPeakText ?: "Vehicle sensor",
+                            subtitle = speedPeakText ?: stringResource(R.string.subtitle_vehicle_sensor),
                             gaugeSize = 152.dp,
                             strokeWidth = 10.dp,
                             valueFontSize = 28.sp,
@@ -665,7 +729,7 @@ fun DashboardScreen(
                     }
                     if (showCoolant) {
                         ArcGaugeCard(
-                            title = "Coolant",
+                            title = stringResource(R.string.sensor_coolant),
                             pidLabel = "0105",
                             valueText = coolantValue?.toString() ?: "—",
                             unit = units.temp.symbol,
@@ -689,7 +753,7 @@ fun DashboardScreen(
         } else {
             if (showRpm) {
                 ArcGaugeCard(
-                    title = "Engine Speed",
+                    title = stringResource(R.string.sensor_engine_speed),
                     pidLabel = "PID 010C",
                     valueText = rpmDisplay,
                     unit = "RPM",
@@ -701,7 +765,11 @@ fun DashboardScreen(
                     isShiftWarningActive = isShiftWarningActive,
                     warningFraction = rpmWarningFraction,
                     warningColor = AccentCrimson,
-                    subtitle = rpmPeakText ?: if (uiState.isConnected) uiState.vehicleProfile.name else "Not connected",
+                    subtitle = rpmPeakText ?: if (uiState.isConnected) {
+                        uiState.vehicleProfile.name
+                    } else {
+                        stringResource(R.string.subtitle_not_connected)
+                    },
                     gaugeSize = 224.dp,
                     strokeWidth = 15.dp,
                     valueFontSize = 44.sp,
@@ -717,7 +785,7 @@ fun DashboardScreen(
                 ) {
                     if (showSpeed) {
                         ArcGaugeCard(
-                            title = "Speed",
+                            title = stringResource(R.string.sensor_speed),
                             pidLabel = "010D",
                             valueText = speedValue?.toString() ?: "—",
                             unit = units.speed.symbol,
@@ -728,7 +796,7 @@ fun DashboardScreen(
                             peakValue = speedPeakValue,
                             warningFraction = 0.75f,
                             warningColor = AccentAmber,
-                            subtitle = speedPeakText ?: "Vehicle sensor",
+                            subtitle = speedPeakText ?: stringResource(R.string.subtitle_vehicle_sensor),
                             strokeWidth = 10.dp,
                             valueFontSize = 28.sp,
                             tickCount = 8,
@@ -737,7 +805,7 @@ fun DashboardScreen(
                     }
                     if (showCoolant) {
                         ArcGaugeCard(
-                            title = "Coolant",
+                            title = stringResource(R.string.sensor_coolant),
                             pidLabel = "0105",
                             valueText = coolantValue?.toString() ?: "—",
                             unit = units.temp.symbol,
@@ -803,11 +871,13 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (uiState.connectionState == ConnectionState.ERROR) {
-                            "Connection Error"
-                        } else {
-                            "Ready to Connect"
-                        },
+                        text = stringResource(
+                            if (uiState.connectionState == ConnectionState.ERROR) {
+                                R.string.dashboard_connection_error
+                            } else {
+                                R.string.dashboard_ready_to_connect
+                            }
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         color = if (uiState.connectionState == ConnectionState.ERROR) AccentCrimson else TextPrimary
                     )
@@ -815,7 +885,11 @@ fun DashboardScreen(
                         text = if (uiState.connectionState == ConnectionState.ERROR) {
                             uiState.connectionError ?: uiState.statusMessage
                         } else {
-                            "Connect to ${uiState.activeTargetName} to discover Mode 01 PIDs (0100→0120), stream live ${uiState.vehicleProfile.name} telemetry, and record CSV trips."
+                            stringResource(
+                                R.string.dashboard_ready_body_fmt,
+                                uiState.activeTargetName,
+                                uiState.vehicleProfile.name
+                            )
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
@@ -831,7 +905,11 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (uiState.isBusyConnecting) "Initializing ELM327…" else "Connect ${uiState.activeTargetName}",
+                            text = if (uiState.isBusyConnecting) {
+                                stringResource(R.string.dashboard_initializing_elm)
+                            } else {
+                                stringResource(R.string.dashboard_connect_target_fmt, uiState.activeTargetName)
+                            },
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -851,8 +929,16 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("ADAPTER", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dashboard_adapter_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextMuted
+                        )
                         Text(
                             text = uiState.adapterInfo ?: "ELM327",
                             style = MaterialTheme.typography.bodyMedium,
@@ -863,12 +949,20 @@ fun DashboardScreen(
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("SUPPORTED PIDS (0100/0120)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                        Text(
+                            text = stringResource(R.string.dashboard_supported_pids_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextMuted
+                        )
                         val hzDisplay = if (uiState.refreshRateHz > 0.0) {
                             " • %.1f Hz".format(Locale.US, uiState.refreshRateHz)
                         } else ""
                         Text(
-                            text = "${uiState.supportedPids.size} active$hzDisplay",
+                            text = stringResource(
+                                R.string.dashboard_supported_pids_active_fmt,
+                                uiState.supportedPids.size,
+                                hzDisplay
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = AccentEmerald
@@ -949,19 +1043,16 @@ private fun TripRecordingBar(
             if (uiState.isRecordingTrip) AccentCrimson.copy(alpha = 0.65f) else CockpitOutline
         )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
@@ -970,17 +1061,32 @@ private fun TripRecordingBar(
                         .clip(CircleShape)
                         .background(if (uiState.isRecordingTrip) AccentCrimson else TextMuted)
                 )
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text(
-                        text = if (uiState.isRecordingTrip) "REC • Trip CSV Logging" else "Trip Data Logger",
+                        text = stringResource(
+                            if (uiState.isRecordingTrip) R.string.trip_bar_recording else R.string.trip_bar_title
+                        ),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (uiState.isRecordingTrip) AccentCrimson else TextPrimary
+                        color = if (uiState.isRecordingTrip) AccentCrimson else TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (uiState.isRecordingTrip) {
-                            "${formatDuration(uiState.tripElapsedMs)} • ${uiState.tripSampleCount} rows"
+                            stringResource(
+                                R.string.trip_bar_progress_fmt,
+                                formatDuration(uiState.tripElapsedMs),
+                                uiState.tripSampleCount
+                            )
                         } else {
-                            uiState.tripStatusMessage ?: "${uiState.savedTrips.size} saved trip(s)"
+                            uiState.tripStatusMessage ?: stringResource(
+                                R.string.trip_bar_saved_count_fmt,
+                                uiState.savedTrips.size
+                            )
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary,
@@ -991,15 +1097,18 @@ private fun TripRecordingBar(
             }
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onOpenTrips,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, CockpitOutline),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
                 ) {
                     Icon(
                         imageVector = AutomotiveIcons.Folder,
@@ -1009,11 +1118,11 @@ private fun TripRecordingBar(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Trips (${uiState.savedTrips.size})",
+                        text = stringResource(R.string.trip_bar_saved_trips_btn_fmt, uiState.savedTrips.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = TextPrimary,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1021,20 +1130,24 @@ private fun TripRecordingBar(
                     onClick = onToggleRecording,
                     enabled = uiState.isConnected || uiState.isRecordingTrip,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (uiState.isRecordingTrip) AccentCrimson else AccentCyan,
                         contentColor = if (uiState.isRecordingTrip) TextPrimary else CockpitBackground,
                         disabledContainerColor = CockpitSurfaceHigh,
                         disabledContentColor = TextMuted
                     ),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
                 ) {
                     Text(
-                        text = if (uiState.isRecordingTrip) "Stop" else "Record",
+                        text = stringResource(
+                            if (uiState.isRecordingTrip) R.string.trip_bar_stop else R.string.trip_bar_record
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1089,19 +1202,23 @@ private fun CompactTelemetryCard(
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 Text(
                     text = pidLabel,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
+                    color = TextMuted,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
             if (!supported) {
                 Text(
-                    text = "Not supported",
+                    text = stringResource(R.string.state_not_supported),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
@@ -1174,16 +1291,23 @@ private fun CompactTelemetryCard(
     }
 }
 
+private fun presetLabelRes(preset: CockpitPreset): Int = when (preset) {
+    CockpitPreset.DRIVE -> R.string.preset_drive
+    CockpitPreset.PERFORMANCE -> R.string.preset_performance
+    CockpitPreset.FUEL -> R.string.preset_fuel
+}
+
 private fun alertAccentColor(level: AlertLevel, normalColor: Color): Color = when (level) {
     AlertLevel.NORMAL -> normalColor
     AlertLevel.WARNING -> AccentAmber
     AlertLevel.CRITICAL -> AccentCrimson
 }
 
+@Composable
 private fun formatRangeText(range: MetricRange, format: (Double) -> String): String? {
     val min = range.min ?: return null
     val max = range.max ?: return null
-    return "Min ${format(min)} • Max ${format(max)}"
+    return stringResource(R.string.range_min_max_fmt, format(min), format(max))
 }
 
 private fun formatDuration(elapsedMs: Long): String {

@@ -48,14 +48,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.annotation.StringRes
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.andon0v.opentorque.R
 import com.andon0v.opentorque.obd.DisplayUnits
 import com.andon0v.opentorque.obd.DtcCode
 import com.andon0v.opentorque.obd.DtcDictionary
@@ -63,6 +67,7 @@ import com.andon0v.opentorque.obd.DtcInfo
 import com.andon0v.opentorque.obd.DtcSeverity
 import com.andon0v.opentorque.obd.DtcStatus
 import com.andon0v.opentorque.obd.FreezeFrameSnapshot
+import com.andon0v.opentorque.obd.IgnitionType
 import com.andon0v.opentorque.obd.PidDecoder
 import com.andon0v.opentorque.obd.ReadinessStatus
 import com.andon0v.opentorque.obd.UnitConverter as ObdUnitConverter
@@ -86,11 +91,11 @@ import com.andon0v.opentorque.ui.theme.TextSecondary
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class DtcFilter(val label: String, val status: DtcStatus?) {
-    ALL("All", null),
-    STORED("Stored", DtcStatus.STORED),
-    PENDING("Pending", DtcStatus.PENDING),
-    PERMANENT("Permanent", DtcStatus.PERMANENT)
+private enum class DtcFilter(@param:StringRes val labelRes: Int, val status: DtcStatus?) {
+    ALL(R.string.dtc_filter_all, null),
+    STORED(R.string.dtc_filter_stored, DtcStatus.STORED),
+    PENDING(R.string.dtc_filter_pending, DtcStatus.PENDING),
+    PERMANENT(R.string.dtc_filter_permanent, DtcStatus.PERMANENT)
 }
 
 @Composable
@@ -105,6 +110,11 @@ fun FaultScannerScreen(
     onResetMockFaultsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val configuration = LocalConfiguration.current
+    val languageCode = remember(configuration) {
+        LanguageManager.resolveEffectiveLanguageCode(configuration.locales[0]?.language)
+    }
+
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showOfflineLookupDialog by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf(DtcFilter.ALL) }
@@ -114,7 +124,10 @@ fun FaultScannerScreen(
     }
 
     if (showOfflineLookupDialog) {
-        OfflineDtcLookupDialog(onDismiss = { showOfflineLookupDialog = false })
+        OfflineDtcLookupDialog(
+            languageCode = languageCode,
+            onDismiss = { showOfflineLookupDialog = false }
+        )
     }
 
     if (showClearConfirmDialog) {
@@ -123,11 +136,9 @@ fun FaultScannerScreen(
             containerColor = CockpitSurface,
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
-            title = { Text("Clear Fault Codes?") },
+            title = { Text(stringResource(R.string.dtc_clear_dialog_title)) },
             text = {
-                Text(
-                    "This sends OBD-II Mode 04 to erase stored and pending diagnostic trouble codes and reset the Check Engine indicator. Permanent (Mode 0A) codes clear automatically after the ECU completes its drive cycle."
-                )
+                Text(stringResource(R.string.dtc_clear_dialog_body))
             },
             confirmButton = {
                 Button(
@@ -140,12 +151,12 @@ fun FaultScannerScreen(
                         contentColor = TextPrimary
                     )
                 ) {
-                    Text("Clear Codes (Mode 04)")
+                    Text(stringResource(R.string.dtc_clear_confirm_btn), maxLines = 1, softWrap = false)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary, maxLines = 1, softWrap = false)
                 }
             }
         )
@@ -201,11 +212,21 @@ fun FaultScannerScreen(
                             color = CockpitBackground
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Scanning…", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = stringResource(R.string.dtc_scanning_btn),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     } else {
                         Icon(imageVector = AutomotiveIcons.Scan, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Scan Codes", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = stringResource(R.string.dtc_scan_btn),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -232,11 +253,21 @@ fun FaultScannerScreen(
                             color = AccentCrimson
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Clearing…", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = stringResource(R.string.dtc_clearing_btn),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     } else {
                         Icon(imageVector = AutomotiveIcons.Clear, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Clear Codes", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = stringResource(R.string.dtc_clear_btn),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -266,8 +297,12 @@ fun FaultScannerScreen(
                         .height(42.dp)
                 ) {
                     Text(
-                        text = if (uiState.isLoadingReadiness) "Loading…" else "Readiness (0101)",
-                        style = MaterialTheme.typography.labelMedium
+                        text = stringResource(
+                            if (uiState.isLoadingReadiness) R.string.state_loading else R.string.dtc_readiness_btn
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -289,8 +324,12 @@ fun FaultScannerScreen(
                         .height(42.dp)
                 ) {
                     Text(
-                        text = if (uiState.isLoadingFreezeFrame) "Loading…" else "Freeze Frame (02)",
-                        style = MaterialTheme.typography.labelMedium
+                        text = stringResource(
+                            if (uiState.isLoadingFreezeFrame) R.string.state_loading else R.string.dtc_freeze_frame_btn
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -314,7 +353,12 @@ fun FaultScannerScreen(
                 ) {
                     Icon(imageVector = AutomotiveIcons.Scan, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Offline DTC Lookup", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                        text = stringResource(R.string.dtc_offline_lookup_btn),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
@@ -329,7 +373,12 @@ fun FaultScannerScreen(
                 ) {
                     Icon(imageVector = AutomotiveIcons.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Session Bundle (.zip)", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                        text = stringResource(R.string.dtc_session_bundle_btn),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -361,7 +410,13 @@ fun FaultScannerScreen(
 
         // Mode 02 Freeze Frame Snapshot Card
         if (uiState.freezeFrame != null) {
-            item { FreezeFrameCard(snapshot = uiState.freezeFrame, displayUnits = uiState.displayUnits) }
+            item {
+                FreezeFrameCard(
+                    snapshot = uiState.freezeFrame,
+                    displayUnits = uiState.displayUnits,
+                    languageCode = languageCode
+                )
+            }
         } else if (uiState.freezeFrameMessage != null) {
             item {
                 Text(
@@ -389,10 +444,18 @@ fun FaultScannerScreen(
                             DtcStatus.PENDING -> AccentAmber
                             DtcStatus.PERMANENT, null -> AccentCyan
                         }
+                        val filterLabel = stringResource(filter.labelRes)
                         FilterChip(
                             selected = activeFilter == filter,
                             onClick = { activeFilter = filter },
-                            label = { Text("${filter.label} ($count)", style = MaterialTheme.typography.labelMedium) },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.dtc_filter_count_fmt, filterLabel, count),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CockpitSurfaceHigh,
                                 selectedLabelColor = accent,
@@ -414,34 +477,42 @@ fun FaultScannerScreen(
         when {
             !uiState.isConnected -> item {
                 EmptyFaultStateCard(
-                    title = "Not Connected",
-                    description = "Connect to the Mock ECU or an ELM327 adapter to scan DTCs, Mode 09 VIN, Readiness, and Freeze Frame — or use Offline DTC Lookup above anytime."
+                    title = stringResource(R.string.dtc_empty_not_connected_title),
+                    description = stringResource(R.string.dtc_empty_not_connected_desc)
                 )
             }
 
             filteredDtcs.isNotEmpty() -> items(
                 items = filteredDtcs,
                 key = { "${it.status.name}_${it.code}" }
-            ) { dtc -> DtcCodeCard(dtc = dtc) }
+            ) { dtc -> DtcCodeCard(dtc = dtc, languageCode = languageCode) }
 
             uiState.hasScannedDtcs -> item {
                 EmptyFaultStateCard(
-                    title = if (uiState.dtcs.isEmpty()) "No Trouble Codes Found" else "No ${activeFilter.label} Codes",
-                    description = if (uiState.dtcs.isEmpty()) {
-                        "Modes 03, 07, and 0A returned zero active fault codes."
+                    title = if (uiState.dtcs.isEmpty()) {
+                        stringResource(R.string.dtc_empty_none_found_title)
                     } else {
-                        "Switch filter chips above to inspect codes with other statuses."
+                        stringResource(R.string.dtc_empty_filter_none_fmt, stringResource(activeFilter.labelRes))
                     },
+                    description = stringResource(
+                        if (uiState.dtcs.isEmpty()) {
+                            R.string.dtc_empty_none_found_desc
+                        } else {
+                            R.string.dtc_empty_filter_switch_desc
+                        }
+                    ),
                     isHealthy = uiState.dtcs.isEmpty(),
-                    actionLabel = if (uiState.isMockTransport && !uiState.mockHasFaults) "Restore Demo Faults" else null,
+                    actionLabel = if (uiState.isMockTransport && !uiState.mockHasFaults) {
+                        stringResource(R.string.dtc_restore_demo_faults)
+                    } else null,
                     onActionClick = onResetMockFaultsClick
                 )
             }
 
             else -> item {
                 EmptyFaultStateCard(
-                    title = "Ready to Scan",
-                    description = "Tap Scan Codes to query Modes 03 (Stored), 07 (Pending), and 0A (Permanent)."
+                    title = stringResource(R.string.dtc_ready_to_scan_title),
+                    description = stringResource(R.string.dtc_ready_to_scan_desc)
                 )
             }
         }
@@ -450,7 +521,11 @@ fun FaultScannerScreen(
             item {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextButton(onClick = onResetMockFaultsClick) {
-                        Text("Restore Demo Faults", style = MaterialTheme.typography.labelLarge, color = AccentCyan)
+                        Text(
+                            text = stringResource(R.string.dtc_restore_demo_faults),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AccentCyan
+                        )
                     }
                 }
             }
@@ -467,6 +542,8 @@ private fun VehicleEcuInfoCard(
 ) {
     val context = LocalContext.current
     var copiedLabel by remember { mutableStateOf<String?>(null) }
+    val vinCopiedMsg = stringResource(R.string.ecu_info_vin_copied)
+    val calIdCopiedMsg = stringResource(R.string.ecu_info_calid_copied)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -486,7 +563,7 @@ private fun VehicleEcuInfoCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "VEHICLE ECU INFO (MODE 09)",
+                    text = stringResource(R.string.ecu_info_header),
                     style = MaterialTheme.typography.labelMedium,
                     color = AccentCyan,
                     fontWeight = FontWeight.SemiBold,
@@ -506,7 +583,7 @@ private fun VehicleEcuInfoCard(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
                         Text(
-                            text = "Refresh",
+                            text = stringResource(R.string.action_refresh),
                             style = MaterialTheme.typography.labelMedium,
                             color = AccentCyan,
                             maxLines = 1,
@@ -518,7 +595,7 @@ private fun VehicleEcuInfoCard(
 
             if (!ecuInfo.hasData) {
                 Text(
-                    text = if (isLoading) "Querying Mode 0902 (VIN) & 0904 (CalID)…" else "ECU did not report Mode 09 VIN or Calibration ID.",
+                    text = stringResource(if (isLoading) R.string.ecu_info_querying else R.string.ecu_info_unavailable),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -530,7 +607,7 @@ private fun VehicleEcuInfoCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("VIN (0902)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                            Text(stringResource(R.string.ecu_info_vin_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)
                             Text(
                                 text = vin,
                                 fontFamily = FontFamily.Monospace,
@@ -545,13 +622,13 @@ private fun VehicleEcuInfoCard(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Vehicle VIN", vin))
-                                copiedLabel = "VIN copied"
+                                copiedLabel = vinCopiedMsg
                             },
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
                                 imageVector = AutomotiveIcons.Copy,
-                                contentDescription = "Copy VIN",
+                                contentDescription = stringResource(R.string.ecu_info_copy_vin),
                                 tint = AccentCyan,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -566,7 +643,7 @@ private fun VehicleEcuInfoCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CALIBRATION ID (0904)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                            Text(stringResource(R.string.ecu_info_calid_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)
                             Text(
                                 text = calId,
                                 fontFamily = FontFamily.Monospace,
@@ -580,13 +657,13 @@ private fun VehicleEcuInfoCard(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Calibration ID", calId))
-                                copiedLabel = "Calibration ID copied"
+                                copiedLabel = calIdCopiedMsg
                             },
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
                                 imageVector = AutomotiveIcons.Copy,
-                                contentDescription = "Copy Calibration ID",
+                                contentDescription = stringResource(R.string.ecu_info_copy_calid),
                                 tint = AccentCyan,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -607,9 +684,14 @@ private fun VehicleEcuInfoCard(
 }
 
 @Composable
-private fun OfflineDtcLookupDialog(onDismiss: () -> Unit) {
+private fun OfflineDtcLookupDialog(
+    languageCode: String,
+    onDismiss: () -> Unit
+) {
     var query by remember { mutableStateOf("") }
-    val matches = remember(query) { DtcDictionary.search(query, limit = 30) }
+    val matches = remember(query, languageCode) {
+        DtcDictionary.search(query, limit = 30, languageCode = languageCode)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -639,16 +721,20 @@ private fun OfflineDtcLookupDialog(onDismiss: () -> Unit) {
                             .weight(1f)
                             .padding(end = 8.dp)
                     ) {
-                        Text("Offline DTC Dictionary", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         Text(
-                            text = "${DtcDictionary.indexedCount} SAE J2012 codes + OEM subsystem fallback",
+                            text = stringResource(R.string.dtc_dict_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.dtc_dict_subtitle_fmt, DtcDictionary.indexedCount),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
                     }
                     TextButton(onClick = onDismiss) {
                         Text(
-                            text = "Close",
+                            text = stringResource(R.string.action_close),
                             color = AccentCyan,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -661,7 +747,7 @@ private fun OfflineDtcLookupDialog(onDismiss: () -> Unit) {
                     value = query,
                     onValueChange = { query = it },
                     placeholder = {
-                        Text("Enter code (e.g. P0171, P1234) or keyword…", color = TextMuted)
+                        Text(stringResource(R.string.dtc_dict_search_placeholder), color = TextMuted)
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -713,6 +799,10 @@ private fun DtcDictionaryResultCard(info: DtcInfo) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -721,16 +811,18 @@ private fun DtcDictionaryResultCard(info: DtcInfo) {
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium,
-                        color = AccentCyan
+                        color = AccentCyan,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     PillBadge(
-                        text = info.subsystem.label,
+                        text = info.subsystemLabel,
                         fg = TextPrimary,
                         bg = CockpitBackground
                     )
                 }
                 PillBadge(
-                    text = info.severity.label.uppercase(Locale.US),
+                    text = info.severityLabel.uppercase(),
                     fg = sevFg,
                     bg = sevBg
                 )
@@ -767,8 +859,17 @@ private fun ReadinessMonitorsCard(status: ReadinessStatus) {
                         .weight(1f)
                         .padding(end = 8.dp)
                 ) {
-                    Text("Readiness Monitors (0101)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                    Text(status.ignitionType.label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    Text(stringResource(R.string.readiness_title), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(
+                        text = stringResource(
+                            when (status.ignitionType) {
+                                IgnitionType.SPARK -> R.string.readiness_ignition_spark
+                                IgnitionType.COMPRESSION -> R.string.readiness_ignition_compression
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
+                    )
                 }
                 Box(
                     modifier = Modifier
@@ -777,7 +878,11 @@ private fun ReadinessMonitorsCard(status: ReadinessStatus) {
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (status.milOn) "MIL ON (${status.dtcCount})" else "MIL OFF",
+                        text = if (status.milOn) {
+                            stringResource(R.string.readiness_mil_on_fmt, status.dtcCount)
+                        } else {
+                            stringResource(R.string.readiness_mil_off)
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (status.milOn) AccentCrimson else AccentEmerald,
@@ -792,22 +897,31 @@ private fun ReadinessMonitorsCard(status: ReadinessStatus) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 status.monitors.forEach { mon ->
                     val (label, color) = when {
-                        !mon.supported -> "N/A" to TextMuted
-                        mon.complete -> "READY" to AccentEmerald
-                        else -> "NOT READY" to AccentAmber
+                        !mon.supported -> stringResource(R.string.readiness_na) to TextMuted
+                        mon.complete -> stringResource(R.string.readiness_ready) to AccentEmerald
+                        else -> stringResource(R.string.readiness_not_ready) to AccentAmber
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(mon.name, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                        Text(
+                            text = localizedReadinessMonitorName(mon.name),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
                         Text(
                             text = label,
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = color
+                            color = color,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -827,26 +941,30 @@ private fun FaultSummaryHeaderCard(uiState: ScannerUiState) {
         !uiState.isConnected -> Quad(
             TextMuted,
             CockpitSurfaceHigh,
-            "Fault Scanner Offline",
-            "Connect to an ECU to query Modes 03/07/0A, Readiness, Freeze Frame & Mode 09 VIN."
+            stringResource(R.string.dtc_summary_offline_title),
+            stringResource(R.string.dtc_summary_offline_desc)
         )
         !uiState.hasScannedDtcs -> Quad(
             AccentCyan,
             AccentCyanDim,
-            "Diagnostics Ready",
-            "Tap Scan Codes to inspect Stored (03), Pending (07), and Permanent (0A) DTCs."
+            stringResource(R.string.dtc_summary_ready_title),
+            stringResource(R.string.dtc_summary_ready_desc)
         )
         total == 0 -> Quad(
             AccentEmerald,
             AccentEmeraldDim,
-            "System Clear",
-            "Zero Stored, Pending, or Permanent trouble codes detected."
+            stringResource(R.string.dtc_summary_clear_title),
+            stringResource(R.string.dtc_summary_clear_desc)
         )
         else -> Quad(
             if (storedCount > 0) AccentCrimson else AccentAmber,
             if (storedCount > 0) AccentCrimsonDim else AccentAmberDim,
-            "$total Trouble Code${if (total == 1) "" else "s"} Found",
-            "$storedCount stored • $pendingCount pending • $permanentCount permanent"
+            if (total == 1) {
+                stringResource(R.string.dtc_summary_found_one)
+            } else {
+                stringResource(R.string.dtc_summary_found_many_fmt, total)
+            },
+            stringResource(R.string.dtc_summary_breakdown_fmt, storedCount, pendingCount, permanentCount)
         )
     }
 
@@ -889,14 +1007,21 @@ private fun FaultSummaryHeaderCard(uiState: ScannerUiState) {
 }
 
 @Composable
-private fun DtcCodeCard(dtc: DtcCode) {
-    val info = remember(dtc.code) { DtcDictionary.lookup(dtc.code) }
+private fun DtcCodeCard(dtc: DtcCode, languageCode: String) {
+    val info = remember(dtc.code, languageCode) { DtcDictionary.lookup(dtc.code, languageCode) }
     val (statusFg, statusBg) = when (dtc.status) {
         DtcStatus.STORED -> AccentCrimson to AccentCrimsonDim
         DtcStatus.PENDING -> AccentAmber to AccentAmberDim
         DtcStatus.PERMANENT -> AccentCyan to AccentCyanDim
     }
     val (sevFg, sevBg) = severityColors(info.severity)
+    val statusLabel = stringResource(
+        when (dtc.status) {
+            DtcStatus.STORED -> R.string.dtc_filter_stored
+            DtcStatus.PENDING -> R.string.dtc_filter_pending
+            DtcStatus.PERMANENT -> R.string.dtc_filter_permanent
+        }
+    )
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -916,6 +1041,10 @@ private fun DtcCodeCard(dtc: DtcCode) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -930,23 +1059,25 @@ private fun DtcCodeCard(dtc: DtcCode) {
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium,
-                            color = statusFg
+                            color = statusFg,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     PillBadge(
-                        text = dtc.status.label.uppercase(Locale.US),
+                        text = statusLabel.uppercase(),
                         fg = statusFg,
                         bg = CockpitSurfaceHigh
                     )
                     PillBadge(
-                        text = info.subsystem.label,
+                        text = info.subsystemLabel,
                         fg = AccentCyan,
                         bg = AccentCyanDim
                     )
                 }
 
                 PillBadge(
-                    text = info.severity.label.uppercase(Locale.US),
+                    text = info.severityLabel.uppercase(),
                     fg = sevFg,
                     bg = sevBg
                 )
@@ -974,7 +1105,8 @@ private fun PillBadge(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = fg,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -988,7 +1120,8 @@ private fun severityColors(severity: DtcSeverity) = when (severity) {
 @Composable
 private fun FreezeFrameCard(
     snapshot: FreezeFrameSnapshot,
-    displayUnits: DisplayUnits
+    displayUnits: DisplayUnits,
+    languageCode: String
 ) {
     val speedText = snapshot.speedKmh?.let { kmh ->
         "${ObdUnitConverter.convertSpeed(kmh, displayUnits.speed)} ${displayUnits.speed.symbol}"
@@ -1031,7 +1164,7 @@ private fun FreezeFrameCard(
                         tint = AccentAmber,
                         modifier = Modifier.size(18.dp)
                     )
-                    Text("Freeze Frame (Mode 02)", style = MaterialTheme.typography.titleMedium, color = AccentAmber)
+                    Text(stringResource(R.string.freeze_frame_title), style = MaterialTheme.typography.titleMedium, color = AccentAmber)
                 }
                 if (snapshot.triggerDtc != null) {
                     Box(
@@ -1053,24 +1186,44 @@ private fun FreezeFrameCard(
                 }
             }
             if (snapshot.triggerDtc != null) {
-                val triggerInfo = remember(snapshot.triggerDtc.code) {
-                    DtcDictionary.lookup(snapshot.triggerDtc.code)
+                val triggerInfo = remember(snapshot.triggerDtc.code, languageCode) {
+                    DtcDictionary.lookup(snapshot.triggerDtc.code, languageCode)
                 }
                 Text(triggerInfo.title, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             }
             HorizontalDivider(color = CockpitOutline)
             Row(modifier = Modifier.fillMaxWidth()) {
-                SnapshotStat("RPM", rpmText, Modifier.weight(1f))
-                SnapshotStat("Speed", speedText, Modifier.weight(1f))
-                SnapshotStat("Coolant", coolantText, Modifier.weight(1f))
+                SnapshotStat(stringResource(R.string.sensor_rpm_short), rpmText, Modifier.weight(1f))
+                SnapshotStat(stringResource(R.string.sensor_speed), speedText, Modifier.weight(1f))
+                SnapshotStat(stringResource(R.string.sensor_coolant), coolantText, Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth()) {
-                SnapshotStat("Engine Load", loadText, Modifier.weight(1f))
-                SnapshotStat("STFT B1", stftText, Modifier.weight(1f))
-                SnapshotStat("LTFT B1", ltftText, Modifier.weight(1f))
+                SnapshotStat(stringResource(R.string.sensor_engine_load), loadText, Modifier.weight(1f))
+                SnapshotStat(stringResource(R.string.freeze_frame_stft_b1), stftText, Modifier.weight(1f))
+                SnapshotStat(stringResource(R.string.freeze_frame_ltft_b1), ltftText, Modifier.weight(1f))
             }
         }
     }
+}
+
+@Composable
+private fun localizedReadinessMonitorName(rawName: String): String = when (rawName) {
+    "Misfire" -> stringResource(R.string.readiness_mon_misfire)
+    "Fuel System" -> stringResource(R.string.readiness_mon_fuel_system)
+    "Components" -> stringResource(R.string.readiness_mon_components)
+    "Catalyst" -> stringResource(R.string.readiness_mon_catalyst)
+    "Heated Catalyst" -> stringResource(R.string.readiness_mon_heated_catalyst)
+    "EVAP System" -> stringResource(R.string.readiness_mon_evap)
+    "Secondary Air" -> stringResource(R.string.readiness_mon_secondary_air)
+    "O2 Sensor" -> stringResource(R.string.readiness_mon_o2_sensor)
+    "O2 Heater" -> stringResource(R.string.readiness_mon_o2_heater)
+    "EGR / VVT" -> stringResource(R.string.readiness_mon_egr_vvt)
+    "NMHC Catalyst" -> stringResource(R.string.readiness_mon_nmhc_catalyst)
+    "NOx / SCR" -> stringResource(R.string.readiness_mon_nox_scr)
+    "Boost Pressure" -> stringResource(R.string.readiness_mon_boost_pressure)
+    "Exhaust Gas Sensor" -> stringResource(R.string.readiness_mon_exhaust_gas_sensor)
+    "PM Filter" -> stringResource(R.string.readiness_mon_pm_filter)
+    else -> rawName
 }
 
 @Composable
